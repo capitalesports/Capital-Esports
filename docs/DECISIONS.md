@@ -844,3 +844,9 @@ Known: payment-proof screenshots are stored at unguessable public URLs, shown on
 - "Registered players" on scrim pages and cards (and lobby counts) counted entries still waiting for payment, so a paid scrim looked filled by people who had not paid or uploaded anything.
 - Public counts now include only CONFIRMED entries: a paid entry counts once an admin approves its payment. An entry whose player uploaded the transaction ID and screenshot is listed under "Payment pending approval" on the scrim page but not counted; an entry that has not submitted proof is not shown at all.
 - Unchanged: a pending entry still holds its place for capacity (scrims with a maximum, tournament matches) until its proof deadline (30 minutes) passes or the admin rejects it.
+
+## M77 — Keep-alive only 5 PM to 11 PM IST (2026-10-31)
+
+- On 29 October the site went down (HTTP 500 everywhere): the Neon free plan's 100 CU-hours for the month (billing period from 2 October) were used up (110 CU-hours, Postgres error 53000 "exceeded the quota"). The cause was the M45 keep-alive pinging every 5 minutes from 12 PM to 12 AM IST, which kept the database awake about 12 hours a day, plus a second pinger on cron-job.org.
+- The owner chose to stay on the free plan and wait for the quota reset. The GitHub keep-alive now runs only 5:00 PM to 11:00 PM IST (matches usually start at 6 PM), about half the compute. The cron-job.org job is to be disabled or set to the same window by the owner (it is outside the repo).
+- Outside that window, registration open/close and the 30-minute reminder still run on the next page view (M27). Moving the database to a free plan without compute-hour limits (Supabase) is the longer-term fix.
