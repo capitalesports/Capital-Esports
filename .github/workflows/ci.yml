@@ -80,6 +80,17 @@ jobs:
       - name: Client bundle size budget
         run: npm run bundle:check
 
+      # Production runs on Cloudflare Workers (@opennextjs/cloudflare). Builds the Worker exactly as a
+      # deploy would and fails if the gzip bundle is over the plan limit: 3 MiB on Workers Free, set the
+      # repository variable WORKER_SIZE_LIMIT_MIB=10 after upgrading to Workers Paid.
+      - name: Cloudflare Worker build
+        run: npm run cf:build
+
+      - name: Worker bundle size budget
+        run: npm run cf:size
+        env:
+          WORKER_SIZE_LIMIT_MIB: ${{ vars.WORKER_SIZE_LIMIT_MIB || '3' }}
+
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4

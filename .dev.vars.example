@@ -1,0 +1,13 @@
+# Runtime bindings for `npm run cf:preview` (wrangler dev) and the Playwright run against it.
+# Copy to .dev.vars (gitignored). These override wrangler.jsonc vars locally; never commit real values.
+DATABASE_URL=postgresql://esports:esports_local@localhost:5440/esports_e2e
+SESSION_SECRET=<openssl rand -base64 48>
+CRON_SECRET=<any random string>
+# Local only: empty DEPLOY_ENV = not a hosted deployment, so the OTP stub (code 123456) is allowed.
+DEPLOY_ENV=
+AUTH_OTP_STUB=true
+PAYMENTS_ENABLED=true
+NEXT_PUBLIC_SITE_URL=http://localhost:8787
+NEXT_PUBLIC_PHONE_LOGIN=on
+# The e2e suite checks freshness right after writing to the DB: bypass the 60 s logged-out page cache.
+EDGE_CACHE=off

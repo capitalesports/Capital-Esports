@@ -2,8 +2,13 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { AppError, isAppError } from "./errors";
 
-/** Best-effort client IP (Vercel sets x-forwarded-for; first entry is the client). */
+/**
+ * Best-effort client IP for rate limits. Cloudflare sets CF-Connecting-IP and passes a client-sent
+ * X-Forwarded-For through, so it must win; Vercel overwrites x-forwarded-for (first entry = client).
+ */
 export function clientIp(headers: Headers): string {
+  const cf = headers.get("cf-connecting-ip");
+  if (cf) return cf.trim();
   const fwd = headers.get("x-forwarded-for");
   if (fwd) return fwd.split(",")[0]!.trim();
   return headers.get("x-real-ip") ?? "unknown";

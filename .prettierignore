@@ -8,3 +8,6 @@ package-lock.json
 prisma/migrations
 docs/SPEC.md
 docs/PHASES.md
+.open-next
+.wrangler
+public/og-fonts

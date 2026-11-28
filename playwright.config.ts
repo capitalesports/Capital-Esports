@@ -1,8 +1,18 @@
 import "dotenv/config";
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = Number(process.env.E2E_PORT ?? 3101);
+/**
+ * E2E_TARGET=cloudflare runs the suite against the Workers build in the local workerd runtime
+ * (`npm run cf:build -- --profile e2e` first; bindings come from .dev.vars, see .dev.vars.example).
+ * The default target is `next build && next start` on Node.
+ */
+const CLOUDFLARE = process.env.E2E_TARGET === "cloudflare";
+const PORT = Number(process.env.E2E_PORT ?? (CLOUDFLARE ? 8787 : 3101));
 const baseURL = `http://localhost:${PORT}`;
+const nodeServer = process.env.E2E_SKIP_BUILD
+  ? `npx next start -p ${PORT}`
+  : `npm run build && npx next start -p ${PORT}`;
+const cloudflareServer = `npx wrangler dev --port ${PORT} --ip 127.0.0.1 --log-level warn`;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -25,9 +35,7 @@ export default defineConfig({
   ],
   webServer: {
     // Production build + start, so e2e exercises what ships.
-    command: process.env.E2E_SKIP_BUILD
-      ? `npx next start -p ${PORT}`
-      : `npm run build && npx next start -p ${PORT}`,
+    command: CLOUDFLARE ? cloudflareServer : nodeServer,
     url: `${baseURL}/api/health`,
     reuseExistingServer: false,
     timeout: 300_000,

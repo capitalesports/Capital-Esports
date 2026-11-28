@@ -46,6 +46,17 @@ describe("OTP verifier selection", () => {
       delete process.env.VERCEL_ENV;
     }
   });
+
+  it("never allows the stub on a Cloudflare deployment (production or preview)", () => {
+    for (const env of ["production", "preview"]) {
+      process.env.DEPLOY_ENV = env;
+      try {
+        expect(() => getOtpVerifier()).toThrowError(/not configured/);
+      } finally {
+        delete process.env.DEPLOY_ENV;
+      }
+    }
+  });
 });
 
 describe("loginWithVerifiedPhone", () => {

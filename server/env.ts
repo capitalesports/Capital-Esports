@@ -8,23 +8,26 @@ export function sessionSecret(): string {
   return secret;
 }
 
-/** True on the Vercel production deployment (stubs are never allowed there). */
+/**
+ * True on the production deployment (stubs are never allowed there). Host-neutral: Cloudflare sets
+ * `DEPLOY_ENV=production` (wrangler.jsonc vars); `VERCEL_ENV` is still honoured for a Vercel rollback.
+ */
 export function isProductionDeployment(): boolean {
-  return process.env.VERCEL_ENV === "production";
+  return process.env.DEPLOY_ENV === "production" || process.env.VERCEL_ENV === "production";
 }
 
 /**
  * Local stand-ins (OTP, payments, payouts, email, storage) use secrets that are in the repo, so they
  * are refused on every hosted deployment (production and previews alike), not only production.
+ * Any non-empty `DEPLOY_ENV` (Cloudflare) or `VERCEL` marks a hosted deployment.
  */
 export function stubsForbidden(): boolean {
-  return isProductionDeployment() || !!process.env.VERCEL;
+  return isProductionDeployment() || !!process.env.DEPLOY_ENV || !!process.env.VERCEL;
 }
 
 export function secureCookies(): boolean {
   return (
-    (process.env.NEXT_PUBLIC_SITE_URL ?? "").startsWith("https://") ||
-    process.env.VERCEL_ENV === "production"
+    (process.env.NEXT_PUBLIC_SITE_URL ?? "").startsWith("https://") || isProductionDeployment()
   );
 }
 

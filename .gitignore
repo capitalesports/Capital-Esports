@@ -56,6 +56,7 @@ next-env.d.ts
 
 # design artwork copied from docs/design/assets by scripts/sync-art.mjs
 /public/art/
+/public/og-fonts/
 
 .vercel
 .env*
@@ -64,3 +65,11 @@ next-env.d.ts
 /.agents/
 /.claude/
 /skills-lock.json
+
+# Cloudflare Workers build output, local wrangler state and local secrets
+/.open-next/
+/.wrangler/
+.dev.vars*
+!.dev.vars.example
+*.cf-build-hold
+/.r2-migration/

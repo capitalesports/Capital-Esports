@@ -35,9 +35,11 @@ function CopyField({ label, value, testId }: { label: string; value: string; tes
 
 /**
  * Room ID + password for confirmed players, shown as soon as staff share them (DECISIONS M20).
- * Fetched from the server (never embedded in the page) and refreshed every 30 s, so a new or
- * changed room shows up without reloading.
+ * Fetched from the server (never embedded in the page) and refreshed every minute while the tab is
+ * visible (and on returning to it), so a new or changed room shows up without reloading.
  */
+const ROOM_REFRESH_MS = 60_000;
+
 export function RoomPanel({ matchId }: { matchId: string }) {
   const [result, setResult] = useState<RoomResult | null>(null);
 
@@ -48,10 +50,18 @@ export function RoomPanel({ matchId }: { matchId: string }) {
 
   useEffect(() => {
     const first = setTimeout(load, 0);
-    const id = setInterval(load, 30_000);
+    // Only while the tab is visible; coming back to the tab refreshes at once.
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, ROOM_REFRESH_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearTimeout(first);
       clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load]);
 

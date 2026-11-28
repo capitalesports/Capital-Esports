@@ -104,4 +104,25 @@ export const AVAILABLE_ART: readonly string[] = Object.keys(ART_META);
   console.log(`sync-art: ${names.length} artwork file(s), ${built} (re)built${built ? "" : " (cached)"}`);
 }
 
+/**
+ * Fonts for OG images and icons (server/og-fonts.ts) are read as static files, because Cloudflare
+ * Workers have no project filesystem: copy them into public/og-fonts/ (gitignored, like public/art).
+ */
+function syncOgFonts() {
+  const fontsOut = path.join(root, "public/og-fonts");
+  mkdirSync(fontsOut, { recursive: true });
+  const sources = [
+    path.join(root, "assets/fonts/barlow-condensed-latin-700-normal.woff"),
+    path.join(root, "assets/fonts/barlow-condensed-latin-800-normal.woff"),
+    path.join(root, "node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf"),
+  ];
+  for (const src of sources) {
+    const dest = path.join(fontsOut, path.basename(src));
+    if (!existsSync(src)) throw new Error(`sync-art: OG font missing: ${src}`);
+    const bytes = readFileSync(src);
+    if (!existsSync(dest) || !readFileSync(dest).equals(bytes)) writeFileSync(dest, bytes);
+  }
+}
+
 await main();
+syncOgFonts();

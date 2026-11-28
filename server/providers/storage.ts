@@ -3,10 +3,11 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { supabaseStorageConfig, stubsForbidden } from "@/server/env";
 import { AppError } from "@/server/errors";
+import { cloudflareBindings, type R2BucketLike } from "@/server/runtime";
 
 /** Object storage for avatars and result screenshots. */
 export interface StorageProvider {
-  readonly kind: "supabase" | "vercel-blob" | "local";
+  readonly kind: "supabase" | "r2" | "local";
   /** Store bytes under `key` and return a URL that can be rendered in <img>. */
   put(key: string, bytes: Uint8Array, contentType: string): Promise<string>;
 }
@@ -32,30 +33,33 @@ class SupabaseStorage implements StorageProvider {
   }
 }
 
+/** Keys hold a random UUID (never reused), so served files can be cached for a year. */
+export const UPLOAD_CACHE_CONTROL = "public, max-age=31536000, immutable";
+
 /**
- * Vercel Blob (DECISIONS M35): storage that lives in the same Vercel account as the site.
- * `BLOB_READ_WRITE_TOKEN` is set by Vercel when a Blob store is connected to the project.
+ * Cloudflare R2 (replaces Vercel Blob, DECISIONS M35): the `UPLOADS` bucket binding in
+ * wrangler.jsonc. Files are served by /api/files/[...key] on the site's own origin, so the stored URL
+ * doesn't depend on a bucket domain and stays valid across hosts.
  */
-class VercelBlobStorage implements StorageProvider {
-  readonly kind = "vercel-blob" as const;
-  constructor(private token: string) {}
+class R2Storage implements StorageProvider {
+  readonly kind = "r2" as const;
+  constructor(private bucket: R2BucketLike) {}
 
   async put(key: string, bytes: Uint8Array, contentType: string): Promise<string> {
-    const { put } = await import("@vercel/blob");
     try {
-      const blob = await put(key, Buffer.from(bytes), {
-        access: "public",
-        token: this.token,
-        contentType,
-        addRandomSuffix: false,
-        allowOverwrite: true,
-        cacheControlMaxAge: 31536000,
+      await this.bucket.put(key, bytes, {
+        httpMetadata: { contentType, cacheControl: UPLOAD_CACHE_CONTROL },
       });
-      return blob.url;
     } catch {
       throw new AppError("UNAVAILABLE", "Upload failed. Please try again.");
     }
+    return `/api/files/${key}`;
   }
+}
+
+/** The R2 bucket of the current Workers request, or null on Node. */
+export function uploadsBucket(): R2BucketLike | null {
+  return cloudflareBindings()?.UPLOADS ?? null;
 }
 
 export const LOCAL_UPLOAD_DIR = path.join(process.cwd(), ".uploads");
@@ -96,10 +100,10 @@ export async function readLocalFile(
 }
 
 export function getStorage(): StorageProvider {
+  const bucket = uploadsBucket();
+  if (bucket) return new R2Storage(bucket);
   const cfg = supabaseStorageConfig();
   if (cfg) return new SupabaseStorage(cfg);
-  const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
-  if (blobToken) return new VercelBlobStorage(blobToken);
   if (stubsForbidden()) throw new AppError("UNAVAILABLE", "File uploads are not configured.");
   return new LocalDiskStorage();
 }

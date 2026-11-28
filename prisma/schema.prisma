@@ -5,6 +5,15 @@ generator client {
   output   = "../generated/prisma"
 }
 
+// Same client for Cloudflare Workers: loads the query compiler as a static .wasm module (Workers
+// forbid compiling WebAssembly at runtime). `npm run cf:build` aliases @/generated/prisma/client to it.
+generator workerd {
+  provider      = "prisma-client"
+  output        = "../generated/prisma-workerd"
+  runtime       = "workerd"
+  compilerBuild = "fast"
+}
+
 datasource db {
   provider = "postgresql"
 }

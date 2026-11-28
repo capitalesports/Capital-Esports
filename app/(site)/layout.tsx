@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { IconSprite } from "@/components/common/icon-sprite";
 import { PageViewBeacon } from "@/components/analytics/page-view-beacon";
 import { SiteFooter } from "@/components/layout/site-footer";
@@ -10,6 +11,9 @@ import { unreadCount } from "@/server/services/inbox";
 import { artworkSrc, artworkWebpFor } from "@/lib/artwork";
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
+  // Every page shows the visitor's session in the header, so none is prerendered at build time
+  // (the build has no database). Logged-out copies are cached at the edge instead (worker.ts).
+  await connection();
   const [user, socialLinks, sponsors] = await Promise.all([
     getCurrentUser(),
     getSocialLinks(),

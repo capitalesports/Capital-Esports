@@ -60,6 +60,7 @@ export async function proxy(request: NextRequest) {
   if (claims && shouldRollSession(claims)) {
     const secure =
       (process.env.NEXT_PUBLIC_SITE_URL ?? "").startsWith("https://") ||
+      process.env.DEPLOY_ENV === "production" ||
       process.env.VERCEL_ENV === "production";
     res.cookies.set(
       SESSION_COOKIE,

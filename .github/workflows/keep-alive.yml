@@ -1,17 +1,11 @@
-name: Keep timers running
+name: Keep timers running (manual)
 
-# Vercel's Hobby plan runs our crons once a day. Every page view runs the throttled status catch-up
-# (registration open/close, 30-minute match reminders, room notices; DECISIONS M27), so opening a
-# public page every 5 minutes keeps those on time and keeps the server and database warm (no slow
-# first load). No secret is needed. Only during match hours, 5:00 PM to 11:00 PM IST (11:30 to
-# 17:30 UTC; GitHub schedules are in UTC): pinging 12 hours a day used up the Neon free plan's
-# 100 CU-hours in October 2026 and took the site down (DECISIONS M45, M77). GitHub may delay
-# scheduled runs by a few minutes.
+# Replaced by Cloudflare Cron Triggers (wrangler.jsonc, lib/cron-schedule.ts): every 5 minutes from
+# 4:30 PM to 11:25 PM IST the Worker runs the match-status and payment-expiry jobs itself. On Vercel
+# Hobby the crons ran once a day, so this workflow pinged /api/keep-alive every 5 minutes during match
+# hours (DECISIONS M45, M77). Its schedule is off so the database isn't woken twice as often (the Neon
+# free plan's compute quota ran out in October 2026). Run it by hand if the Cron Triggers are paused.
 on:
-  schedule:
-    - cron: "30-55/5 11 * * *"
-    - cron: "*/5 12-16 * * *"
-    - cron: "0-30/5 17 * * *"
   workflow_dispatch:
 
 permissions: {}

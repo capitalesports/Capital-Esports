@@ -4,6 +4,26 @@ import "server-only";
 export const CATCH_UP_INTERVAL_MS = 20_000;
 
 let lastRun = 0;
+
+/**
+ * Cloudflare runs many short-lived isolates, each with its own `lastRun`. The edge cache (shared by
+ * a data centre's isolates; a no-op on *.workers.dev) holds a marker for the window, so one run per
+ * window per data centre is enough. Not a strict lock: an occasional double run is harmless because
+ * every transition is a conditional update. Node has no `caches` global and skips this.
+ */
+async function ranRecentlyElsewhere(): Promise<boolean> {
+  const edge = (globalThis as { caches?: { default?: Cache } }).caches?.default;
+  if (!edge) return false;
+  const key = new Request("https://status-catch-up.internal/marker");
+  try {
+    if (await edge.match(key)) return true;
+    const ttl = Math.ceil(CATCH_UP_INTERVAL_MS / 1000);
+    await edge.put(key, new Response("1", { headers: { "Cache-Control": `max-age=${ttl}` } }));
+  } catch {
+    // Cache unavailable: run anyway.
+  }
+  return false;
+}
 let running: Promise<void> | null = null;
 
 /**
@@ -19,6 +39,7 @@ export async function catchUpMatchStatuses(now = Date.now()): Promise<void> {
   lastRun = now;
   running = (async () => {
     try {
+      if (await ranRecentlyElsewhere()) return;
       // Loaded on use: the jobs import services that import these queries (no import cycle).
       const [{ runMatchStatusJob }, { runReminderJob }, { runPaymentExpiryJob }] =
         await Promise.all([

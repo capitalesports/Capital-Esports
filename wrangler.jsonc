@@ -1,0 +1,33 @@
+// Cloudflare Workers config for capitalesports.in (Next.js via @opennextjs/cloudflare).
+// Build: `npm run cf:build`. Deploy: `npm run deploy`. Secrets: `wrangler secret put <NAME>` (see
+// docs/DEPLOY.md); never put secrets in this file.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "capital-esports",
+  // Wraps .open-next/worker.js with the anonymous edge cache and the Cron Triggers.
+  "main": "worker.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+  },
+  // Uploaded avatars, result screenshots, payment QR codes and proofs (replaces Vercel Blob).
+  "r2_buckets": [{ "binding": "UPLOADS", "bucket_name": "capital-esports-uploads" }],
+  // Keys must match lib/cron-schedule.ts (a unit test checks). UTC. Free plan: max 5 per account.
+  "triggers": {
+    "crons": ["*/5 11-17 * * *", "0 3 * * *", "30 21 * * *", "35 18 * * *"],
+  },
+  // Non-secret runtime settings. Secrets (DATABASE_URL, SESSION_SECRET, CRON_SECRET, FIREBASE_ADMIN_*,
+  // VAPID_*, RESEND_API_KEY, EMAIL_FROM, PAYMENTS_ENABLED, GEMINI_API_KEY, payment keys) are set with
+  // `wrangler secret put`.
+  "vars": {
+    // Marks a hosted deployment: dev stubs (OTP code 123456, fake payments) are refused.
+    "DEPLOY_ENV": "production",
+    "NEXT_PUBLIC_SITE_URL": "https://capitalesports.in",
+  },
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  // Free plan: 10 ms CPU per request is fixed. On Workers Paid, uncomment to allow more per request
+  // (no code change needed): "limits": { "cpu_ms": 300000 },
+  "upload_source_maps": false,
+}

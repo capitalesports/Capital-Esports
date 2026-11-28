@@ -1,40 +1,42 @@
 import "server-only";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
+import { readPublicFile } from "@/server/public-file";
 
 type OgFont = { name: string; data: ArrayBuffer; weight: 400 | 700 | 800; style: "normal" };
 
-function toArrayBuffer(buf: Buffer): ArrayBuffer {
-  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+/**
+ * Font files copied into public/og-fonts/ by scripts/sync-art.mjs: Barlow Condensed 700/800 (OFL,
+ * from assets/fonts; Satori reads WOFF, not WOFF2) and next/og's default Geist (OFL) as a per-glyph
+ * fallback for characters Barlow lacks, such as ₹. Served as static files so Workers can read them.
+ */
+export const OG_FONT_FILES = [
+  "barlow-condensed-latin-700-normal.woff",
+  "barlow-condensed-latin-800-normal.woff",
+  "Geist-Regular.ttf",
+] as const;
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
+async function load(file: (typeof OG_FONT_FILES)[number]): Promise<ArrayBuffer> {
+  const bytes = await readPublicFile(`og-fonts/${file}`);
+  if (!bytes) throw new Error(`OG font missing: public/og-fonts/${file} (run npm run sync-art)`);
+  return toArrayBuffer(bytes);
 }
 
 let cache: Promise<OgFont[]> | null = null;
 
-/**
- * Fonts for ImageResponse: Barlow Condensed 700/800 (OFL, assets/fonts; Satori reads WOFF, not WOFF2),
- * then next/og's own default font as a per-glyph fallback for characters Barlow lacks, such as ₹.
- * Paths are literals so the bundler traces only these files.
- */
+/** Loaded once per isolate/process; a failed read is retried on the next call. */
 export function ogFonts(): Promise<OgFont[]> {
-  cache ??= Promise.all([
-    readFile(path.join(process.cwd(), "assets", "fonts", "barlow-condensed-latin-700-normal.woff")),
-    readFile(path.join(process.cwd(), "assets", "fonts", "barlow-condensed-latin-800-normal.woff")),
-    readFile(
-      path.join(
-        process.cwd(),
-        "node_modules",
-        "next",
-        "dist",
-        "compiled",
-        "@vercel",
-        "og",
-        "Geist-Regular.ttf",
-      ),
-    ),
-  ]).then(([bold, extraBold, fallback]) => [
-    { name: "Barlow Condensed", weight: 700, style: "normal", data: toArrayBuffer(bold) },
-    { name: "Barlow Condensed", weight: 800, style: "normal", data: toArrayBuffer(extraBold) },
-    { name: "Geist", weight: 400, style: "normal", data: toArrayBuffer(fallback) },
-  ]);
+  cache ??= Promise.all(OG_FONT_FILES.map(load))
+    .then(([bold, extraBold, fallback]): OgFont[] => [
+      { name: "Barlow Condensed", weight: 700, style: "normal", data: bold! },
+      { name: "Barlow Condensed", weight: 800, style: "normal", data: extraBold! },
+      { name: "Geist", weight: 400, style: "normal", data: fallback! },
+    ])
+    .catch((e: unknown) => {
+      cache = null;
+      throw e;
+    });
   return cache;
 }

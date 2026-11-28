@@ -1,5 +1,4 @@
 import "server-only";
-import { Cashfree, CFEnvironment } from "cashfree-pg";
 import { cashfreeEnv, cashfreePgConfig, stubsForbidden, razorpayConfig } from "@/server/env";
 import { AppError } from "@/server/errors";
 import { paiseToRupees } from "@/lib/payments";
@@ -46,23 +45,66 @@ function localPhone(e164: string): string {
   return e164.startsWith("+91") ? e164.slice(3) : e164.replace(/^\+/, "");
 }
 
+/** Cashfree PG REST API (what the cashfree-pg SDK v6 called), version pinned like the SDK's. */
+const CASHFREE_API_VERSION = "2026-01-01";
+const CASHFREE_PG_URL = {
+  sandbox: "https://sandbox.cashfree.com/pg",
+  production: "https://api.cashfree.com/pg",
+} as const;
+
+/** A non-2xx Cashfree response (same shape the SDK's axios errors had: `response.data`). */
+class CashfreeApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly response: { data: unknown },
+  ) {
+    super(`Cashfree API error ${status}`);
+  }
+}
+
+/**
+ * Cashfree Payment Gateway over plain fetch. Replaces the cashfree-pg SDK, which pulled axios and
+ * its own Sentry/OpenTelemetry client into every server bundle (~0.9 MB per Worker chunk).
+ */
 class CashfreePaymentGateway implements PaymentGateway {
   readonly kind = "cashfree" as const;
   readonly requiresPhone = true;
   readonly webhookSecret: string;
-  private cf: Cashfree;
+  private readonly baseUrl: string;
 
-  constructor(cfg: { appId: string; secretKey: string }) {
-    const env = cashfreeEnv() === "production" ? CFEnvironment.PRODUCTION : CFEnvironment.SANDBOX;
-    // Error analytics off: the SDK would otherwise report errors to Cashfree's Sentry.
-    this.cf = new Cashfree(env, cfg.appId, cfg.secretKey, undefined, undefined, undefined, false);
+  constructor(private readonly cfg: { appId: string; secretKey: string }) {
+    this.baseUrl = CASHFREE_PG_URL[cashfreeEnv()];
     this.webhookSecret = cfg.secretKey;
+  }
+
+  private async api<T>(
+    method: "GET" | "POST",
+    path: string,
+    body?: unknown,
+    idempotencyKey?: string,
+  ): Promise<T> {
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      method,
+      headers: {
+        "x-client-id": this.cfg.appId,
+        "x-client-secret": this.cfg.secretKey,
+        "x-api-version": CASHFREE_API_VERSION,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(idempotencyKey ? { "x-idempotency-key": idempotencyKey } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data: unknown = await res.json().catch(() => null);
+    if (!res.ok) throw new CashfreeApiError(res.status, { data });
+    return data as T;
   }
 
   async createOrder(i: Parameters<PaymentGateway["createOrder"]>[0]) {
     if (!i.customerPhone) throw new AppError("VALIDATION", "A mobile number is needed to pay.");
     try {
-      const res = await this.cf.PGCreateOrder(
+      const res = await this.api<{ payment_session_id?: string }>(
+        "POST",
+        "/orders",
         {
           order_id: i.orderId,
           order_amount: paiseToRupees(i.amountPaise),
@@ -74,10 +116,9 @@ class CashfreePaymentGateway implements PaymentGateway {
           order_meta: { return_url: i.returnUrl, notify_url: i.notifyUrl },
           order_expiry_time: i.expiresAt.toISOString(),
         },
-        undefined,
         i.orderId,
       );
-      const id = res.data.payment_session_id;
+      const id = res.payment_session_id;
       if (!id) throw new Error("missing payment_session_id");
       return { paymentSessionId: id };
     } catch (e) {
@@ -90,27 +131,33 @@ class CashfreePaymentGateway implements PaymentGateway {
   }
 
   async fetchOrderStatus(order: OrderRef) {
-    const res = await this.cf.PGFetchOrder(order.orderId);
-    return res.data.order_status ?? "UNKNOWN";
+    const res = await this.api<{ order_status?: string }>(
+      "GET",
+      `/orders/${encodeURIComponent(order.orderId)}`,
+    );
+    return res.order_status ?? "UNKNOWN";
   }
 
   async refund(i: Parameters<PaymentGateway["refund"]>[0]) {
-    const res = await this.cf.PGOrderCreateRefund(
-      i.orderId,
+    const res = await this.api<{ refund_status?: string }>(
+      "POST",
+      `/orders/${encodeURIComponent(i.orderId)}/refunds`,
       {
         refund_amount: paiseToRupees(i.amountPaise),
         refund_id: i.refundId,
         refund_note: i.note.slice(0, 100),
       },
-      undefined,
       i.refundId,
     );
-    return { status: res.data.refund_status ?? "PENDING" };
+    return { status: res.refund_status ?? "PENDING" };
   }
 
   async fetchRefundStatus(i: Parameters<PaymentGateway["fetchRefundStatus"]>[0]) {
-    const res = await this.cf.PGOrderFetchRefund(i.orderId, i.refundId);
-    return res.data.refund_status ?? "UNKNOWN";
+    const res = await this.api<{ refund_status?: string }>(
+      "GET",
+      `/orders/${encodeURIComponent(i.orderId)}/refunds/${encodeURIComponent(i.refundId)}`,
+    );
+    return res.refund_status ?? "UNKNOWN";
   }
 }
 

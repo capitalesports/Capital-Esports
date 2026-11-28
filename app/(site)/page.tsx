@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { SiteJsonLd } from "@/components/seo/site-json-ld";
@@ -46,6 +47,7 @@ const STRIP_SUBTITLE: Record<Game, string> = {
 
 /** Home per docs/design/pages/home-desktop.png, sections top to bottom. */
 export default async function HomePage() {
+  await connection(); // request-time only, like the layout (the build has no database)
   const now = new Date();
   const [user, settings, today, upcoming, tournaments, boards, winners] = await Promise.all([
     getCurrentUser(),
