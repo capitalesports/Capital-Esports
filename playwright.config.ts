@@ -8,6 +8,8 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const CLOUDFLARE = process.env.E2E_TARGET === "cloudflare";
 const PORT = Number(process.env.E2E_PORT ?? (CLOUDFLARE ? 8787 : 3101));
+// Specs that build absolute URLs read E2E_PORT; test workers inherit it from here.
+process.env.E2E_PORT = String(PORT);
 const baseURL = `http://localhost:${PORT}`;
 const nodeServer = process.env.E2E_SKIP_BUILD
   ? `npx next start -p ${PORT}`
