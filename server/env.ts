@@ -31,17 +31,14 @@ export function secureCookies(): boolean {
   );
 }
 
-export function firebaseAdminConfig(): {
-  projectId: string;
-  clientEmail: string;
-  privateKey: string;
-} | null {
+/**
+ * Firebase ID tokens (phone OTP, Google) are verified with Google's public keys against the project
+ * id (server/auth/firebase-id-token.ts), so the project id is all the server needs: no service-account
+ * private key is stored. Setting it switches real Firebase verification on (and the stub off).
+ */
+export function firebaseAdminConfig(): { projectId: string } | null {
   const projectId = process.env.FIREBASE_ADMIN_PROJECT_ID;
-  const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL;
-  const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY;
-  if (!projectId || !clientEmail || !privateKey) return null;
-  // Hosts often store the PEM on one line with literal "\n": turn those back into newlines.
-  return { projectId, clientEmail, privateKey: privateKey.replace(/\\n/g, "\n") };
+  return projectId ? { projectId } : null;
 }
 
 /** The local OTP stub is opt-in and refused on production deployments. */

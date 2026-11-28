@@ -63,7 +63,7 @@ Runtime secrets are set with `wrangler secret put <NAME>` (or `node scripts/set-
 | `NEXT_PUBLIC_FIREBASE_*`, `NEXT_PUBLIC_PHONE_LOGIN`, `NEXT_PUBLIC_SENTRY_DSN` | `cloudflare/build.production.env` | Build time (browser bundle). |
 | `DATABASE_URL` | secret | Neon **pooled** URL (`-pooler` host). On Workers each request opens one WebSocket through `@prisma/adapter-neon`. |
 | `SESSION_SECRET`, `CRON_SECRET` | secret | Cron Triggers send `CRON_SECRET` as a Bearer token to `/api/cron/*`. |
-| `FIREBASE_ADMIN_PROJECT_ID`, `FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY` | secret | ID tokens are verified with `jose` against Google's JWKS (no firebase-admin). |
+| `FIREBASE_ADMIN_PROJECT_ID` | `wrangler.jsonc` vars | `capital-esports`. ID tokens are verified with `jose` against Google's public keys, so no service-account key is stored. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | secret | Web Push. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | secret | Email. |
 | `PAYMENTS_ENABLED`, `RAZORPAY_*`, `CASHFREE_*`, `PAYOUT_TWO_STEP_THRESHOLD_PAISE` | secret | Payments (Cashfree is called over REST; no SDK). |

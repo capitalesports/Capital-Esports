@@ -13,6 +13,7 @@
 import openNext from "./.open-next/worker.js";
 // The Prisma query compiler as a native Workers WebAssembly module (scripts/patch-prisma-workerd.mjs).
 import prismaQueryCompiler from "./generated/prisma-workerd/internal/query_compiler_fast_bg.wasm";
+import { wwwRedirectTarget } from "./lib/canonical-host";
 import { CRON_ROUTES } from "./lib/cron-schedule";
 import { edgeCacheKey, edgeCacheTtl, isStorableResponse } from "./lib/edge-cache";
 
@@ -44,6 +45,8 @@ const edgeCache = (): Cache | null =>
 
 async function cachedFetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
+  const canonical = wwwRedirectTarget(url);
+  if (canonical) return Response.redirect(canonical, 301);
   const ttl = edgeCacheTtl(request.method, url, request.headers);
   const cache = ttl > 0 && env.EDGE_CACHE !== "off" ? edgeCache() : null;
   if (!cache) return appFetch(request, env, ctx);

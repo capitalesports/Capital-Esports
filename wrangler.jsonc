@@ -18,14 +18,25 @@
   "triggers": {
     "crons": ["*/5 11-17 * * *", "0 3 * * *", "30 21 * * *", "35 18 * * *"],
   },
-  // Non-secret runtime settings. Secrets (DATABASE_URL, SESSION_SECRET, CRON_SECRET, FIREBASE_ADMIN_*,
+  // Non-secret runtime settings. Secrets (DATABASE_URL, SESSION_SECRET, CRON_SECRET,
   // VAPID_*, RESEND_API_KEY, EMAIL_FROM, PAYMENTS_ENABLED, GEMINI_API_KEY, payment keys) are set with
   // `wrangler secret put`.
   "vars": {
     // Marks a hosted deployment: dev stubs (OTP code 123456, fake payments) are refused.
     "DEPLOY_ENV": "production",
     "NEXT_PUBLIC_SITE_URL": "https://capitalesports.in",
+    // Public Firebase project id: switches real ID-token verification on (no private key needed).
+    "FIREBASE_ADMIN_PROJECT_ID": "capital-esports",
   },
+  // capitalesports.in and www (Workers Custom Domains: DNS records and certificates are managed by
+  // Cloudflare). worker.ts redirects www to the apex.
+  // Served only on the custom domains below (no extra *.workers.dev or preview URLs).
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "capitalesports.in", "custom_domain": true },
+    { "pattern": "www.capitalesports.in", "custom_domain": true },
+  ],
   "observability": { "enabled": true, "head_sampling_rate": 1 },
   // Free plan: 10 ms CPU per request is fixed. On Workers Paid, uncomment to allow more per request
   // (no code change needed): "limits": { "cpu_ms": 300000 },

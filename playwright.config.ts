@@ -53,8 +53,6 @@ export default defineConfig({
       NEXT_PUBLIC_FIREBASE_PROJECT_ID: "",
       NEXT_PUBLIC_FIREBASE_APP_ID: "",
       FIREBASE_ADMIN_PROJECT_ID: "",
-      FIREBASE_ADMIN_CLIENT_EMAIL: "",
-      FIREBASE_ADMIN_PRIVATE_KEY: "",
       PAYMENTS_ENABLED: "true",
       // The specs log in by phone with the local OTP stub; the site has phone login off (M37).
       NEXT_PUBLIC_PHONE_LOGIN: "on",

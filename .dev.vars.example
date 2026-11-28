@@ -11,3 +11,5 @@ NEXT_PUBLIC_SITE_URL=http://localhost:8787
 NEXT_PUBLIC_PHONE_LOGIN=on
 # The e2e suite checks freshness right after writing to the DB: bypass the 60 s logged-out page cache.
 EDGE_CACHE=off
+# Empty locally: the e2e suite logs in with the OTP stub, not real Firebase tokens.
+FIREBASE_ADMIN_PROJECT_ID=
