@@ -9,6 +9,11 @@
  *
  * Note: the Cache API only works on a zone (custom domain); on *.workers.dev every request renders.
  */
+// Next.js build id, written by scripts/cf-build.mjs (keys the edge cache per build). It may not exist
+// when TypeScript runs before a build, so the directive must not be @ts-expect-error.
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore
+import buildId from "./.open-next/edge-build-id.mjs";
 // The Prisma query compiler as a native Workers WebAssembly module (scripts/patch-prisma-workerd.mjs).
 import prismaQueryCompiler from "./generated/prisma-workerd/internal/query_compiler_fast_bg.wasm";
 import { wwwRedirectTarget } from "./lib/canonical-host";
@@ -110,7 +115,7 @@ async function cachedFetch(request: Request, env: Env, ctx: ExecutionContext): P
   const cache = policy && env.EDGE_CACHE !== "off" ? edgeCache() : null;
   if (!policy || !cache) return appFetch(request, env, ctx);
 
-  const key = new Request(edgeCacheKey(url, request.headers), { method: "GET" });
+  const key = new Request(edgeCacheKey(url, request.headers, String(buildId)), { method: "GET" });
   const hit = await cache.match(key);
   if (hit) {
     const state = freshness(Number(hit.headers.get(STORED_AT_HEADER)), Date.now(), policy);

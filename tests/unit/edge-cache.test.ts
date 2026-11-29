@@ -171,3 +171,14 @@ describe("stale-while-revalidate", () => {
     expect(edgeCachePolicy("GET", site("/api/files/a/b.webp"), headers())).toMatchObject({ stale: 0, scope: "public" });
   });
 });
+
+describe("edgeCacheKey per build", () => {
+  it("gives every deploy its own entries so cached pages match that build's JS/CSS", () => {
+    const url = new URL("https://capitalesports.in/faq");
+    const a = edgeCacheKey(url, new Headers(), "buildA");
+    const b = edgeCacheKey(url, new Headers(), "buildB");
+    expect(a).not.toBe(b);
+    expect(a).toContain("__edge_build=buildA");
+    expect(edgeCacheKey(url, new Headers())).toBe("https://capitalesports.in/faq");
+  });
+});

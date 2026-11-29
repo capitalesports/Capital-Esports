@@ -9,7 +9,7 @@
 //   here from cloudflare/build.<profile>.env (public values only; never put a secret there).
 // - CLOUDFLARE_BUILD=1 makes next.config.ts use the workerd Prisma client.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -91,6 +91,15 @@ try {
     shell: process.platform === "win32",
   });
   status = result.status ?? 1;
+  if (status === 0) {
+    // worker.ts keys the edge cache by build, so cached pages never point at another build's JS/CSS.
+    const buildId = readFileSync(path.join(root, ".next", "BUILD_ID"), "utf8").trim();
+    writeFileSync(
+      path.join(root, ".open-next", "edge-build-id.mjs"),
+      `export default ${JSON.stringify(buildId)};
+`,
+    );
+  }
 } finally {
   restore();
 }

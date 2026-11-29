@@ -139,9 +139,11 @@ export function freshness(
  * (their `_rsc` query already hashes the router state, but the headers are added to be safe). The
  * full document and its RSC payload never share an entry.
  */
-export function edgeCacheKey(url: URL, headers: Headers): string {
+export function edgeCacheKey(url: URL, headers: Headers, buildId = ""): string {
   const key = new URL(url.toString());
   key.hash = "";
+  // Pages name the build's hashed JS/CSS files: a new deploy starts with fresh entries.
+  if (buildId) key.searchParams.set("__edge_build", buildId);
   if (headers.get("rsc") === "1") {
     key.searchParams.set("__edge_rsc", "1");
     for (const h of ["next-router-prefetch", "next-router-segment-prefetch", "next-url"]) {
