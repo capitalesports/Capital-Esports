@@ -97,6 +97,7 @@ describe("edgeCacheTtl", () => {
     expect(ttl("/icons/192", cookie)).toBe(ICON_TTL);
     expect(ttl("/icon", cookie)).toBe(ICON_TTL);
     expect(ttl("/apple-icon", cookie)).toBe(ICON_TTL);
+    expect(ttl("/favicon.ico", cookie)).toBe(ICON_TTL);
     expect(ttl("/manifest.webmanifest", cookie)).toBe(ICON_TTL);
     expect(ttl("/sitemap.xml", cookie)).toBe(IMAGE_TTL);
     expect(ttl("/robots.txt", cookie)).toBe(IMAGE_TTL);

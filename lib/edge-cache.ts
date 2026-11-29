@@ -65,7 +65,7 @@ const RULES: { pattern: RegExp; policy: EdgeCachePolicy }[] = [
     policy: page(IMAGE_TTL, IMAGE_STALE, "public"),
   },
   {
-    pattern: /^\/(icons\/[a-z0-9]+|icon[^/]*|apple-icon[^/]*)$/,
+    pattern: /^\/(icons\/[a-z0-9]+|icon[^/]*|apple-icon[^/]*|favicon\.ico)$/,
     policy: page(ICON_TTL, ICON_STALE, "public"),
   },
   { pattern: /^\/manifest\.webmanifest$/, policy: page(ICON_TTL, ICON_STALE, "public") },
