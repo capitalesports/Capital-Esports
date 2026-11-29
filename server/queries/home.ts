@@ -2,7 +2,11 @@ import "server-only";
 import { db } from "@/server/db";
 import { catchUpMatchStatuses } from "@/server/jobs/status-catch-up";
 import { publicMatchSelect } from "@/server/queries/matches";
-import { getActiveSeason, getStandingsPage } from "@/server/services/leaderboard";
+import {
+  getActiveSeason,
+  getStandingsPage,
+  tournamentRecords,
+} from "@/server/services/leaderboard";
 import { getCurrentTournaments } from "@/server/services/tournament-queries";
 import { GAMES, type Game } from "@/lib/games";
 import type { MatchMode } from "@/lib/match-modes";
@@ -111,19 +115,33 @@ export async function getWeekTournaments(now = new Date()): Promise<WeekTourname
 
 export const PREVIEW_ROWS = 5;
 
-/** Top 5 of the current season for every game (empty list when no season or no points yet). */
-export async function getLeaderboardPreview() {
+export type PreviewRow = Awaited<ReturnType<typeof getStandingsPage>>["rows"][number] & {
+  /** Different tournaments played this season (a tournament's matches count once). */
+  tournaments: number;
+  /** Tournaments won (1st place in the published winners). */
+  tournamentWins: number;
+};
+
+/**
+ * Top 5 of the current season for every game (empty list when no season or no points yet), with
+ * tournaments played and won.
+ */
+export async function getLeaderboardPreview(): Promise<Record<Game, PreviewRow[]>> {
   const entries = await Promise.all(
     GAMES.map(async (game) => {
       const season = await getActiveSeason(game);
-      const board = season ? await getStandingsPage(season.id, game, 1, PREVIEW_ROWS) : null;
-      return [game, board?.rows ?? []] as const;
+      if (!season) return [game, []] as const;
+      const board = await getStandingsPage(season.id, game, 1, PREVIEW_ROWS);
+      const records = await tournamentRecords(season.id, board.rows.map((r) => r.userId));
+      const rows: PreviewRow[] = board.rows.map((r) => ({
+        ...r,
+        tournaments: records.get(r.userId)?.played ?? 0,
+        tournamentWins: records.get(r.userId)?.won ?? 0,
+      }));
+      return [game, rows] as const;
     }),
   );
-  return Object.fromEntries(entries) as Record<
-    Game,
-    Awaited<ReturnType<typeof getStandingsPage>>["rows"]
-  >;
+  return Object.fromEntries(entries) as Record<Game, PreviewRow[]>;
 }
 
 export interface WinnerSlide {

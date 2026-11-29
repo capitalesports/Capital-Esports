@@ -131,6 +131,75 @@ describe("home page queries", () => {
     expect(boards.BGMI).toEqual([]);
     expect(boards.VALORANT).toEqual([]);
   });
+
+  it("counts tournaments played once per tournament, and wins only for 1st place", async () => {
+    const admin = await createUser({ role: "ADMIN" });
+    const season = await testDb().season.create({
+      data: {
+        game: "FREE_FIRE",
+        name: "S1",
+        startsAt: addDays(new Date(), -10),
+        endsAt: addDays(new Date(), 80),
+        isActive: true,
+      },
+    });
+    const [ace, bob] = await Promise.all([
+      createUser({ displayName: "Ace" }),
+      createUser({ displayName: "Bob" }),
+    ]);
+    const tournament = (title: string, firstPlace: string[] | null) =>
+      testDb().tournament.create({
+        data: {
+          game: "FREE_FIRE",
+          title,
+          format: "LOBBY_POINTS",
+          mode: "SQUAD",
+          weekOf: mondayOfIstWeek(new Date()),
+          startsAt: new Date(),
+          winners: firstPlace
+            ? [{ place: 1, name: "W", avatarUrl: null, prizePaise: 0, userIds: firstPlace }]
+            : undefined,
+          winnersPublishedAt: firstPlace ? new Date() : null,
+        },
+      });
+    const cupA = await tournament("Cup A", [ace.id]); // Ace wins
+    const cupB = await tournament("Cup B", [bob.id]); // Bob wins
+    const cupC = await tournament("Cup C", null); // not published yet
+    const score = async (userId: string, tournamentId: string | null, n: number) => {
+      for (let i = 0; i < n; i++) {
+        const m = await createMatch(admin.id, { tournamentId: tournamentId ?? undefined });
+        await testDb().pointsEntry.create({
+          data: { seasonId: season.id, userId, matchId: m.id, points: 5, reason: "test" },
+        });
+      }
+    };
+    await score(ace.id, cupA.id, 4); // 4 matches in one tournament → 1 tournament
+    await score(ace.id, cupB.id, 2);
+    await score(ace.id, cupC.id, 1);
+    await score(ace.id, null, 3); // scrims don't count as tournaments
+    await score(bob.id, cupB.id, 1);
+    for (const [u, rank] of [[ace, 1], [bob, 2]] as const) {
+      await testDb().leaderboardSnapshot.create({
+        data: {
+          seasonId: season.id,
+          userId: u.id,
+          rank,
+          points: 50 - rank,
+          matches: 1,
+          wins: 0,
+          kills: 0,
+          roundDiff: 0,
+          lastScoredAt: new Date(),
+        },
+      });
+    }
+
+    const rows = (await getLeaderboardPreview()).FREE_FIRE;
+    expect(rows.map((r) => [r.name, r.tournaments, r.tournamentWins])).toEqual([
+      ["Ace", 3, 1],
+      ["Bob", 1, 1],
+    ]);
+  });
 });
 
 describe("home page settings (Admin → Content → Home page)", () => {

@@ -111,6 +111,60 @@ export async function getStandingsPage(
   };
 }
 
+export interface TournamentRecord {
+  /** Different tournaments the player scored in this season (a 4-match tournament counts once). */
+  played: number;
+  /** Of those, tournaments whose published winners have the player in 1st place. */
+  won: number;
+}
+
+/**
+ * Tournaments played and won per player in a season (home leaderboard preview). Played = distinct
+ * tournaments among the player's season points entries; won = those where the published podium's
+ * place 1 includes the player (solo winner, or a member of the winning team).
+ */
+export async function tournamentRecords(
+  seasonId: string,
+  userIds: string[],
+): Promise<Map<string, TournamentRecord>> {
+  const out = new Map<string, TournamentRecord>(userIds.map((id) => [id, { played: 0, won: 0 }]));
+  if (!userIds.length) return out;
+  const entries = await db.pointsEntry.findMany({
+    where: { seasonId, userId: { in: userIds }, match: { tournamentId: { not: null } } },
+    select: { userId: true, match: { select: { tournamentId: true } } },
+  });
+  const playedBy = new Map<string, Set<string>>();
+  for (const e of entries) {
+    const tid = e.match.tournamentId;
+    if (!tid) continue;
+    const set = playedBy.get(e.userId) ?? new Set<string>();
+    set.add(tid);
+    playedBy.set(e.userId, set);
+  }
+  const tournamentIds = [...new Set([...playedBy.values()].flatMap((s) => [...s]))];
+  const champions = new Map<string, Set<string>>();
+  if (tournamentIds.length) {
+    const published = await db.tournament.findMany({
+      where: { id: { in: tournamentIds }, winnersPublishedAt: { not: null } },
+      select: { id: true, winners: true },
+    });
+    for (const t of published) {
+      const winners = Array.isArray(t.winners)
+        ? (t.winners as unknown as { place?: number; userIds?: unknown }[])
+        : [];
+      const first = winners.find((w) => w.place === 1);
+      const ids = Array.isArray(first?.userIds) ? first.userIds.filter((x) => typeof x === "string") : [];
+      champions.set(t.id, new Set(ids as string[]));
+    }
+  }
+  for (const [userId, set] of playedBy) {
+    let won = 0;
+    for (const tid of set) if (champions.get(tid)?.has(userId)) won++;
+    out.set(userId, { played: set.size, won });
+  }
+  return out;
+}
+
 export async function listPastSeasons(game: Game) {
   return db.season.findMany({
     where: { game, isActive: false },

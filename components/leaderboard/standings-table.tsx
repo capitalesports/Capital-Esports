@@ -22,6 +22,9 @@ export interface StandingRow {
   wins: number;
   kills: number;
   roundDiff: number;
+  /** Home preview only: different tournaments played and tournaments won this season. */
+  tournaments?: number;
+  tournamentWins?: number;
 }
 
 function signed(n: number) {
@@ -30,7 +33,8 @@ function signed(n: number) {
 
 /**
  * Design leaderboard table: # (crown for 1st), avatar + player, stats, points last in gold.
- * `compact` drops Team and Wins for the home page preview.
+ * `compact` (home page preview) shows Matches, Tournaments played and won, and Points instead of
+ * Team, match Wins and Kills / Round diff.
  */
 export function StandingsTable({
   rows,
@@ -53,8 +57,17 @@ export function StandingsTable({
             <TableHead>Player</TableHead>
             {compact ? null : <TableHead className="hidden sm:table-cell">Team</TableHead>}
             <TableHead className="text-right">Matches</TableHead>
-            {compact ? null : <TableHead className="text-right">Wins</TableHead>}
-            <TableHead className="text-right">{statLabel}</TableHead>
+            {compact ? (
+              <>
+                <TableHead className="text-right">Tournaments</TableHead>
+                <TableHead className="text-right">Wins</TableHead>
+              </>
+            ) : (
+              <>
+                <TableHead className="text-right">Wins</TableHead>
+                <TableHead className="text-right">{statLabel}</TableHead>
+              </>
+            )}
             <TableHead className="text-right">Points</TableHead>
           </TableRow>
         </TableHeader>
@@ -97,10 +110,19 @@ export function StandingsTable({
                 </TableCell>
               )}
               <TableCell className="text-right">{r.matches}</TableCell>
-              {compact ? null : <TableCell className="text-right">{r.wins}</TableCell>}
-              <TableCell className="text-right">
-                {battleRoyale ? r.kills : signed(r.roundDiff)}
-              </TableCell>
+              {compact ? (
+                <>
+                  <TableCell className="text-right">{r.tournaments ?? 0}</TableCell>
+                  <TableCell className="text-right">{r.tournamentWins ?? 0}</TableCell>
+                </>
+              ) : (
+                <>
+                  <TableCell className="text-right">{r.wins}</TableCell>
+                  <TableCell className="text-right">
+                    {battleRoyale ? r.kills : signed(r.roundDiff)}
+                  </TableCell>
+                </>
+              )}
               <TableCell className="text-right font-semibold">{r.points}</TableCell>
             </TableRow>
           ))}
