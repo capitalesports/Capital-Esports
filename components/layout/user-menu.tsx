@@ -1,5 +1,6 @@
 "use client";
 
+import { notifyMeChanged } from "@/lib/me";
 import { useState } from "react";
 import { IntentLink as Link } from "@/components/common/intent-link";
 import { useRouter } from "next/navigation";
@@ -89,6 +90,7 @@ export function UserMenu({
               setOpen(false);
               router.replace("/");
               router.refresh();
+              notifyMeChanged();
             }}
           >
             <LogOutIcon aria-hidden className="text-muted-foreground size-4" />

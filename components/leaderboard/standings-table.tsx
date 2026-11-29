@@ -63,6 +63,8 @@ export function StandingsTable({
             <TableRow
               key={r.userId}
               id={compact ? undefined : `player-${r.userId}`}
+              // Cached pages are the same for everyone: the header highlights the visitor's own row.
+              data-standing-user={r.userId}
               className={cn(
                 "scroll-mt-24 target:outline-gold target:outline-2 target:-outline-offset-2",
                 r.userId === highlightUserId && "bg-gold/10",

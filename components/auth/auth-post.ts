@@ -1,4 +1,5 @@
 import { safeReturnTo } from "@/lib/input-rules";
+import { notifyMeChanged } from "@/lib/me";
 
 export interface AuthResponse {
   ok: boolean;
@@ -28,4 +29,5 @@ export function afterLogin(
   const target = safeReturnTo(returnTo);
   router.replace(needsProfile ? `/profile?returnTo=${encodeURIComponent(target)}` : target);
   router.refresh();
+  notifyMeChanged();
 }

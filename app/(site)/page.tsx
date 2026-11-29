@@ -12,7 +12,6 @@ import { WhyPlay } from "@/components/home/why-play";
 import { WinnersCarousel } from "@/components/home/winners-carousel";
 import { StandingsTable } from "@/components/leaderboard/standings-table";
 import { MatchCard } from "@/components/match/match-card";
-import { getCurrentUser } from "@/server/auth/session";
 import { paymentsEnabled } from "@/server/env";
 import {
   getHomeStats,
@@ -49,8 +48,9 @@ const STRIP_SUBTITLE: Record<Game, string> = {
 export default async function HomePage() {
   await connection(); // request-time only, like the layout (the build has no database)
   const now = new Date();
-  const [user, settings, today, upcoming, tournaments, boards, winners] = await Promise.all([
-    getCurrentUser(),
+  // Same for every visitor (served from the edge cache): no session lookup here. Signup sends
+  // logged-in visitors on to returnTo, and the header highlights their leaderboard rows.
+  const [settings, today, upcoming, tournaments, boards, winners] = await Promise.all([
     getHomeSettings(),
     getTodayMatches(now),
     getOpenAndUpcomingMatches(now),
@@ -75,7 +75,7 @@ export default async function HomePage() {
       <HomeHero
         stats={resolveHeroStats(settings, live)}
         todayByGame={todayByGame}
-        getStartedHref={user ? "/dashboard" : "/signup?returnTo=%2Fdashboard"}
+        getStartedHref="/signup?returnTo=%2Fdashboard"
         trailerUrl={settings.trailerUrl}
         taglines={taglines}
       />
@@ -127,7 +127,6 @@ export default async function HomePage() {
               <StandingsTable
                 rows={boards[g.id]}
                 battleRoyale={isBattleRoyale(g.id)}
-                highlightUserId={user?.id}
                 compact
               />
             ) : (

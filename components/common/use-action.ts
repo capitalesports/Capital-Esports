@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { notifyMeChanged } from "@/lib/me";
 
 type Result<T> =
   | { ok: true; data: T; message?: string }
@@ -21,6 +22,8 @@ export function useAction<A extends unknown[], T>(action: (...args: A) => Promis
         if (result.ok) {
           setFieldErrors({});
           if (result.message) toast.success(result.message);
+          // The header's account menu / unread dot may have changed (profile, notifications…).
+          notifyMeChanged();
         } else {
           setFieldErrors(result.fieldErrors ?? {});
           toast.error(result.error);

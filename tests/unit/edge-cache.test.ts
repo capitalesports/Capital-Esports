@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   CONTENT_TTL,
   edgeCacheKey,
+  edgeCachePolicy,
   edgeCacheTtl,
+  freshness,
   ICON_TTL,
   IMAGE_TTL,
   isStorableResponse,
+  PAGE_STALE,
   PAGE_TTL,
   UPLOAD_TTL,
 } from "@/lib/edge-cache";
@@ -16,31 +19,45 @@ const ttl = (path: string, h: Record<string, string> = {}, method = "GET") =>
   edgeCacheTtl(method, site(path), headers(h));
 
 describe("edgeCacheTtl", () => {
-  it("shares public pages with logged-out visitors only", () => {
+  it("shares user-agnostic pages with everyone, logged in or not", () => {
     for (const path of [
       "/",
       "/scrims",
-      "/scrims/clx123abc",
       "/tournament",
-      "/tournament/free-fire",
       "/tournament/bgmi/past",
       "/leaderboard",
-      "/leaderboard/valorant",
       "/leaderboard/bgmi/seasons/s1",
       "/games",
       "/games/free-fire",
-      "/players/u1",
       "/teams/t1",
+    ]) {
+      expect(ttl(path), path).toBe(PAGE_TTL);
+      expect(ttl(path, { cookie: "session=abc.def.ghi" }), path).toBe(PAGE_TTL);
+      expect(ttl(path, { cookie: "theme=x; ce_ref=CODE1" }), path).toBe(PAGE_TTL);
+    }
+    expect(ttl("/scrims?game=bgmi", { cookie: "other=1" })).toBe(PAGE_TTL);
+    expect(ttl("/faq", { cookie: "session=abc" })).toBe(CONTENT_TTL);
+  });
+
+  it("shares per-user pages only between visitors without a session or referral cookie", () => {
+    for (const path of [
+      "/scrims/clx123abc",
+      "/tournament/free-fire",
+      "/leaderboard/valorant",
+      "/players/u1",
     ]) {
       expect(ttl(path), path).toBe(PAGE_TTL);
       expect(ttl(path, { cookie: "session=abc.def.ghi" }), path).toBe(0);
       expect(ttl(path, { cookie: "theme=x; ce_ref=CODE1" }), path).toBe(0);
     }
-    expect(ttl("/scrims?game=bgmi", { cookie: "other=1" })).toBe(PAGE_TTL);
-    expect(ttl("/faq")).toBe(CONTENT_TTL);
+    // Login and signup redirect logged-in visitors; signup also reads the referral cookie.
+    expect(ttl("/login?returnTo=%2Fdashboard")).toBe(CONTENT_TTL);
+    expect(ttl("/signup")).toBe(CONTENT_TTL);
+    expect(ttl("/login", { cookie: "session=abc" })).toBe(0);
+    expect(ttl("/signup", { cookie: "ce_ref=CODE1" })).toBe(0);
   });
 
-  it("never caches private pages, auth, admin, APIs, payments or referral links", () => {
+  it("never caches private pages, admin, APIs, payments or referral links", () => {
     for (const path of [
       "/admin",
       "/admin/matches",
@@ -49,11 +66,10 @@ describe("edgeCacheTtl", () => {
       "/notifications",
       "/refer",
       "/teams",
-      "/login",
-      "/signup",
       "/search",
       "/payments/return",
       "/r/CODE1",
+      "/api/me",
       "/api/health",
       "/api/keep-alive",
       "/api/matches/m1/room",
@@ -61,6 +77,7 @@ describe("edgeCacheTtl", () => {
       "/api/cron/match-status",
     ]) {
       expect(ttl(path), path).toBe(0);
+      expect(ttl(path, { cookie: "session=abc" }), path).toBe(0);
     }
   });
 
@@ -131,5 +148,26 @@ describe("isStorableResponse", () => {
     expect(
       isStorableResponse(200, h({ "content-type": "application/json", "cache-control": "private, no-store" })),
     ).toBe(false);
+  });
+});
+
+describe("stale-while-revalidate", () => {
+  const policy = { ttl: 60, stale: 3600 };
+  const t0 = Date.UTC(2026, 10, 29, 12, 0, 0);
+  it("is fresh within the TTL, stale within the stale window, then expired", () => {
+    expect(freshness(t0, t0 + 59_000, policy)).toBe("fresh");
+    expect(freshness(t0, t0 + 61_000, policy)).toBe("stale");
+    expect(freshness(t0, t0 + 3_659_000, policy)).toBe("stale");
+    expect(freshness(t0, t0 + 3_661_000, policy)).toBe("expired");
+  });
+
+  it("treats copies without a timestamp (older Worker versions) as stale", () => {
+    expect(freshness(Number.NaN, t0, policy)).toBe("stale");
+  });
+
+  it("gives pages a long stale window and uploads none", () => {
+    expect(edgeCachePolicy("GET", site("/"), headers())).toEqual({ ttl: PAGE_TTL, stale: PAGE_STALE, scope: "shared" });
+    expect(edgeCachePolicy("GET", site("/scrims/m1"), headers())?.scope).toBe("anonymous");
+    expect(edgeCachePolicy("GET", site("/api/files/a/b.webp"), headers())).toMatchObject({ stale: 0, scope: "public" });
   });
 });
