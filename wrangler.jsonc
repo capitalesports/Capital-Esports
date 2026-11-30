@@ -14,6 +14,15 @@
   },
   // Uploaded avatars, result screenshots, payment QR codes and proofs (replaces Vercel Blob).
   "r2_buckets": [{ "binding": "UPLOADS", "bucket_name": "capital-esports-uploads" }],
+  // This Worker itself: worker.ts runs heavy pieces (legacy scrypt check, status catch-up, each
+  // scheduled job) as separate invocations, each with its own CPU budget (DECISIONS M80).
+  "services": [{ "binding": "SELF", "service": "capital-esports" }],
+  // worker.ts imports server code directly for its lanes (server/lanes/*), outside the Next.js build:
+  // the same two substitutions next.config.ts makes for the Cloudflare build.
+  "alias": {
+    "server-only": "./cloudflare/server-only.ts",
+    "@/generated/prisma/client": "./generated/prisma-workerd/client.ts",
+  },
   // Keys must match lib/cron-schedule.ts (a unit test checks). UTC. Free plan: max 5 per account.
   "triggers": {
     "crons": ["*/5 11-17 * * *", "0 3 * * *", "30 21 * * *", "35 18 * * *"],

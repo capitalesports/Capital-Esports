@@ -77,6 +77,8 @@ const ROUTE_MUTATIONS: Record<string, string> = {
   "app/api/auth/signup/verify/route.ts":
     "hashed one-time code (10 min, 5 tries, single use) proves the email, same-origin check, IP rate limit, ban checks",
   "app/api/auth/logout/route.ts": "same-origin check; only clears the caller's cookie",
+  "app/api/registration/route.ts":
+    "same-origin check, session user required, the registration services' own Zod validation, ownership checks and rate limit (same as the server actions)",
   "app/api/webhooks/cashfree/route.ts": "HMAC signature mandatory",
   "app/api/webhooks/razorpay/route.ts":
     "HMAC signature mandatory; payments re-read from Razorpay and checked against our order and amount",
@@ -91,7 +93,7 @@ describe("route handlers", () => {
   it("every POST/PUT/PATCH/DELETE handler is reviewed", () => {
     const mutating = routes
       .filter((f) =>
-        /export async function (POST|PUT|PATCH|DELETE)\b/.test(readFileSync(f, "utf8")),
+        /export (async )?function (POST|PUT|PATCH|DELETE)\b/.test(readFileSync(f, "utf8")),
       )
       .map(rel);
     expect(mutating.sort()).toEqual(Object.keys(ROUTE_MUTATIONS).sort());
@@ -109,15 +111,31 @@ describe("route handlers", () => {
   });
 
   it("cookie-authenticated POST routes check the origin (CSRF)", () => {
-    for (const f of [
-      "app/api/auth/session/route.ts",
-      "app/api/auth/logout/route.ts",
-      "app/api/auth/email/request/route.ts",
-      "app/api/auth/email/verify/route.ts",
-      "app/api/auth/password/route.ts",
-      "app/api/auth/google/route.ts",
-    ]) {
-      expect(readFileSync(path.join(ROOT, f), "utf8")).toMatch(/assertSameOrigin\(request\)/);
+    expect(readFileSync(path.join(ROOT, "app/api/auth/logout/route.ts"), "utf8")).toMatch(
+      /assertSameOrigin\(request\)/,
+    );
+    // Routes whose logic lives in a Worker lane (DECISIONS M80): the handler they call checks it.
+    const lanes = [
+      ["app/api/auth/session/route.ts", "server/lanes/auth.ts", "phoneLogin"],
+      ["app/api/auth/email/request/route.ts", "server/lanes/auth.ts", "emailLoginRequest"],
+      ["app/api/auth/email/verify/route.ts", "server/lanes/auth.ts", "emailLoginVerify"],
+      ["app/api/auth/password/route.ts", "server/lanes/auth.ts", "passwordLogin"],
+      ["app/api/auth/google/route.ts", "server/lanes/auth.ts", "googleLogin"],
+      ["app/api/auth/signup/route.ts", "server/lanes/auth.ts", "signupStart"],
+      ["app/api/auth/signup/verify/route.ts", "server/lanes/auth.ts", "signupVerify"],
+      ["app/api/registration/route.ts", "server/lanes/registration.ts", "registrationLane"],
+    ] as const;
+    for (const [route, lane, fn] of lanes) {
+      expect(readFileSync(path.join(ROOT, route), "utf8"), route).toMatch(
+        new RegExp(`return ${fn}\\(request\\)`),
+      );
+      const src = readFileSync(path.join(ROOT, lane), "utf8");
+      const start = src.indexOf(`export async function ${fn}(`);
+      expect(start, fn).toBeGreaterThan(-1);
+      const next = src.indexOf("\nexport ", start + 1);
+      expect(src.slice(start, next < 0 ? undefined : next), fn).toMatch(
+        /assertSameOrigin\(request\)/,
+      );
     }
   });
 });

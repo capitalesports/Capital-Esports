@@ -9,7 +9,10 @@
  *   stale-while-revalidate, backed by a global R2 snapshot of every cacheable page, so a quiet data
  *   centre, an evicted entry or a new deploy serves the last copy at once and refreshes it in the
  *   background instead of rendering while the visitor waits;
- * - Cron Triggers call the existing /api/cron/* routes with the CRON_SECRET bearer token.
+ * - the auth POST routes and registration run the app's own services here without Next.js
+ *   (server/lanes/*), and heavy pieces (legacy scrypt check, status catch-up, each scheduled job)
+ *   run in separate invocations through this Worker's own service binding SELF (DECISIONS M80);
+ * - Cron Triggers run each job of the /api/cron/* routes that way (or call the routes without SELF).
  *
  * Note: the Cache API only works on a zone (custom domain); on *.workers.dev every request renders.
  */
@@ -47,6 +50,25 @@ import {
 import type { MeResponse } from "./lib/me";
 import { logoutLane, ME_HEADERS, meLane, type MeRow } from "./lib/me-lane";
 import { neon } from "@neondatabase/serverless";
+// The same per-request context (bindings, process.env) @opennextjs/cloudflare gives the app, for
+// the lanes below that run the app's own services without Next.js.
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore
+import { runWithCloudflareRequestContext } from "./.open-next/cloudflare/init.js";
+// Bindings at global scope, for the catch-up offload hook. Not in the TypeScript project's types.
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore
+import { env as globalEnv } from "cloudflare:workers";
+import { CATCH_UP_OFFLOAD, runCatchUpJobs } from "./server/jobs/status-catch-up";
+import { AppError } from "./server/errors";
+import { AUTH_LANES } from "./server/lanes/auth";
+import {
+  callInternal,
+  CRON_ROUTE_JOBS,
+  INTERNAL_PREFIX,
+  internalLane,
+} from "./server/lanes/internal";
+import { registrationLane } from "./server/lanes/registration";
 
 (globalThis as Record<string, unknown>).__CAPITAL_PRISMA_QUERY_COMPILER_WASM__ =
   prismaQueryCompiler;
@@ -61,8 +83,14 @@ interface SnapshotBucket {
   put(key: string, value: ArrayBuffer | Uint8Array): Promise<unknown>;
 }
 
+/** This Worker's own service binding: a call is a separate invocation with its own CPU budget. */
+interface ServiceBinding {
+  fetch(request: Request): Promise<Response>;
+}
+
 interface Env {
   CRON_SECRET?: string;
+  SELF?: ServiceBinding;
   /** "off" bypasses the edge cache and snapshots (local e2e runs, which assert immediate freshness). */
   EDGE_CACHE?: string;
   NEXT_PUBLIC_SITE_URL?: string;
@@ -150,6 +178,85 @@ async function fastLane(request: Request, url: URL, env: Env): Promise<Response 
   }
   return null;
 }
+
+const sessionSecret = (env: Env) =>
+  typeof env.SESSION_SECRET === "string" ? env.SESSION_SECRET : "";
+
+/** Runs `fn` in the context the app's server code expects (cloudflareRequest(), process.env). */
+function inAppContext(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  fn: () => Promise<Response>,
+): Promise<Response> {
+  return runWithCloudflareRequestContext(request, env, ctx, fn) as Promise<Response>;
+}
+
+const LEGACY_PASSWORD_MESSAGE =
+  "We couldn't check your password right now: it was set before our security upgrade. Use “Forgot password?” to log in with a code sent to your email (staff: ask the site owner for a new password).";
+
+/**
+ * Legacy scrypt check (~28 ms of CPU) in a separate invocation through SELF, so a login never
+ * goes over 10 ms itself; when that invocation fails (or is cut off) the player gets a clear way
+ * in instead of an error page (DECISIONS M80). Without the binding: in-process.
+ */
+function legacyPasswordVerifier(env: Env) {
+  const self = env.SELF;
+  const secret = sessionSecret(env);
+  if (!self || secret.length < 32) return undefined;
+  return async (password: string, stored: string): Promise<boolean> => {
+    try {
+      const r = (await callInternal(self, secret, "scrypt", { password, stored })) as {
+        match?: unknown;
+      };
+      return r.match === true;
+    } catch (e) {
+      console.error("[auth] legacy password check failed", e);
+      throw new AppError("UNAVAILABLE", LEGACY_PASSWORD_MESSAGE, {
+        password: [LEGACY_PASSWORD_MESSAGE],
+      });
+    }
+  };
+}
+
+/**
+ * POST routes answered by running the app's services without Next.js (server/lanes/*; the Next.js
+ * route files call the same handlers), and the internal lanes reached through SELF. Null: pass on.
+ */
+function serviceLane(
+  request: Request,
+  url: URL,
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<Response> | null {
+  const { pathname } = url;
+  if (pathname.startsWith(INTERNAL_PREFIX)) {
+    return inAppContext(request, env, ctx, () => internalLane(request, sessionSecret(env)));
+  }
+  if (request.method !== "POST") return null;
+  const auth = Object.hasOwn(AUTH_LANES, pathname) ? AUTH_LANES[pathname] : undefined;
+  if (auth) {
+    return inAppContext(request, env, ctx, () =>
+      auth(request, { verifyLegacyPassword: legacyPasswordVerifier(env) }),
+    );
+  }
+  if (pathname === "/api/registration") {
+    return inAppContext(request, env, ctx, () => registrationLane(request));
+  }
+  return null;
+}
+
+/**
+ * The status catch-up that registration and page renders ask for (server/jobs/status-catch-up.ts)
+ * runs in its own invocation through SELF; the caller only waits for it. Without the binding (local
+ * dev) it runs in-process as before.
+ */
+(globalThis as Record<string, unknown>)[CATCH_UP_OFFLOAD] = async () => {
+  const env = (globalEnv ?? {}) as Env;
+  const secret = sessionSecret(env);
+  if (!env.SELF || secret.length < 32) return runCatchUpJobs(new Date());
+  await callInternal(env.SELF, secret, "catch-up");
+};
 
 /** The request the cached copy is rendered from: no cookies, so no session and no Set-Cookie. */
 function anonymousRequest(request: Request): Request {
@@ -272,6 +379,8 @@ async function cachedFetch(request: Request, env: Env, ctx: ExecutionContext): P
   const url = new URL(request.url);
   const canonical = wwwRedirectTarget(url);
   if (canonical) return Response.redirect(canonical, 301);
+  const lane = serviceLane(request, url, env, ctx);
+  if (lane) return lane;
   const fast = await fastLane(request, url, env).catch((e: unknown) => {
     console.error("[fast-lane] falling back to the app", e);
     return null;
@@ -333,7 +442,22 @@ async function runCron(controller: ScheduledController, env: Env, ctx: Execution
     return;
   }
   const origin = env.NEXT_PUBLIC_SITE_URL || "https://localhost";
+  const secret = sessionSecret(env);
   for (const path of routes) {
+    // Each job in its own invocation through SELF (its own 10 ms of CPU on Workers Free, M80),
+    // in the route's order; this invocation only waits.
+    const jobs = CRON_ROUTE_JOBS[path];
+    if (env.SELF && secret.length >= 32 && jobs) {
+      for (const job of jobs) {
+        try {
+          await callInternal(env.SELF, secret, `cron/${job}`);
+          console.log(`[cron] ${controller.cron} ${job} ok`);
+        } catch (e) {
+          console.error(`[cron] ${controller.cron} ${job} failed`, e);
+        }
+      }
+      continue;
+    }
     const request = new Request(new URL(path, origin), {
       headers: { authorization: `Bearer ${env.CRON_SECRET}` },
     });

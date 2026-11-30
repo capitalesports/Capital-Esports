@@ -5,6 +5,9 @@ export const CATCH_UP_INTERVAL_MS = 20_000;
 
 let lastRun = 0;
 
+/** Global hook worker.ts sets to run the catch-up jobs outside the current invocation. */
+export const CATCH_UP_OFFLOAD = "__capitalCatchUpOffload";
+
 /**
  * Cloudflare runs many short-lived isolates, each with its own `lastRun`. The edge cache (shared by
  * a data centre's isolates; a no-op on *.workers.dev) holds a marker for the window, so one run per
@@ -40,23 +43,12 @@ export async function catchUpMatchStatuses(now = Date.now()): Promise<void> {
   running = (async () => {
     try {
       if (await ranRecentlyElsewhere()) return;
-      // Loaded on use: the jobs import services that import these queries (no import cycle).
-      const [{ runMatchStatusJob }, { runReminderJob }, { runPaymentExpiryJob }] =
-        await Promise.all([
-          import("./match-status-job"),
-          import("./reminder-job"),
-          import("./payment-jobs"),
-        ]);
-      await runMatchStatusJob(new Date(now));
-      await runReminderJob(new Date(now));
-      // New scrim / tournament alerts to every player (M64).
-      const { runNewMatchAlerts } = await import("./new-match-alerts");
-      await runNewMatchAlerts(new Date(now));
-      // Unpaid entries lose their slot after the 10-minute window (the daily cron alone is too slow).
-      await runPaymentExpiryJob(new Date(now));
-      // Manual UPI payments (M54): slots whose proof never came in time are released.
-      const { expireManualPayments } = await import("@/server/services/manual-payments");
-      await expireManualPayments(new Date(now));
+      // On Cloudflare the Worker runs the jobs in a separate invocation, with its own 10 ms CPU
+      // budget, and this request just waits for it (DECISIONS M80). Elsewhere: right here.
+      const offload = (globalThis as { [CATCH_UP_OFFLOAD]?: () => Promise<void> })[
+        CATCH_UP_OFFLOAD
+      ];
+      await (offload ? offload() : runCatchUpJobs(new Date(now)));
     } catch (e) {
       console.error("[status catch-up] failed", e);
     } finally {
@@ -64,4 +56,24 @@ export async function catchUpMatchStatuses(now = Date.now()): Promise<void> {
     }
   })();
   return running;
+}
+
+/** The catch-up jobs themselves, unthrottled (also run by the Worker's internal lane). */
+export async function runCatchUpJobs(now: Date): Promise<void> {
+  // Loaded on use: the jobs import services that import these queries (no import cycle).
+  const [{ runMatchStatusJob }, { runReminderJob }, { runPaymentExpiryJob }] = await Promise.all([
+    import("./match-status-job"),
+    import("./reminder-job"),
+    import("./payment-jobs"),
+  ]);
+  await runMatchStatusJob(now);
+  await runReminderJob(now);
+  // New scrim / tournament alerts to every player (M64).
+  const { runNewMatchAlerts } = await import("./new-match-alerts");
+  await runNewMatchAlerts(now);
+  // Unpaid entries lose their slot after the 10-minute window (the daily cron alone is too slow).
+  await runPaymentExpiryJob(now);
+  // Manual UPI payments (M54): slots whose proof never came in time are released.
+  const { expireManualPayments } = await import("@/server/services/manual-payments");
+  await expireManualPayments(now);
 }

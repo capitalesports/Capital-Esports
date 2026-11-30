@@ -27,6 +27,20 @@ describe("wrangler.jsonc", () => {
     }
   });
 
+  it("runs every cron route's jobs one per invocation through the Worker's own binding (M80)", async () => {
+    const { CRON_JOBS, CRON_ROUTE_JOBS } = await import("@/server/lanes/internal");
+    for (const route of new Set(Object.values(CRON_ROUTES).flat())) {
+      const jobs = CRON_ROUTE_JOBS[route];
+      expect(jobs, route).toBeDefined();
+      for (const job of jobs!) expect(CRON_JOBS[job], job).toBeTypeOf("function");
+    }
+    const services = wrangler as unknown as {
+      name: string;
+      services: { binding: string; service: string }[];
+    };
+    expect(services.services).toContainEqual({ binding: "SELF", service: services.name });
+  });
+
   it("keeps the runtime flags and bindings the app relies on", () => {
     expect(wrangler.main).toBe("worker.ts");
     expect(wrangler.compatibility_flags).toContain("nodejs_compat");

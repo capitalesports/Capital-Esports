@@ -8,7 +8,8 @@ import {
   cancelRegistrationAction,
   registerAction,
   respondToRosterAction,
-} from "@/app/(site)/scrims/[id]/actions";
+  withRefresh,
+} from "./registration-client";
 import { useAction } from "@/components/common/use-action";
 import type { GameProfileValue } from "@/components/profile/game-profile-form";
 import { Button } from "@/components/ui/button";
@@ -105,7 +106,7 @@ const STATUS_TEXT: Record<string, string> = {
 
 function useRegisterFlow(matchId: string, profileHref: string, checkoutMode: CheckoutMode) {
   const router = useRouter();
-  const register = useAction(registerAction);
+  const register = useAction(withRefresh(registerAction, router));
   async function run(input: {
     teamId?: string;
     memberIds?: string[];
@@ -115,8 +116,8 @@ function useRegisterFlow(matchId: string, profileHref: string, checkoutMode: Che
     const r = await register.run({ matchId, ...input });
     // Paid entry: the slot is held; go straight to checkout (or show the UPI QR to pay).
     if (r.ok && r.data.status === "PENDING_PAYMENT") {
-      if (checkoutMode === "manual") router.refresh();
-      else await openCheckout(matchId, checkoutMode, router);
+      // (The page itself was refreshed by withRefresh: the manual UPI panel shows from there.)
+      if (checkoutMode !== "manual") await openCheckout(matchId, checkoutMode, router);
     }
     if (!r.ok && "code" in r && r.code === "PROFILE_INCOMPLETE") {
       const missing = r.fieldErrors?.missing ?? [];
@@ -232,8 +233,9 @@ export function RegistrationPanel({
   /** WhatsApp community link: players are asked to join before registering (M70). */
   whatsappUrl?: string | null;
 }) {
-  const cancel = useAction(cancelRegistrationAction);
-  const respond = useAction(respondToRosterAction);
+  const router = useRouter();
+  const cancel = useAction(withRefresh(cancelRegistrationAction, router));
+  const respond = useAction(withRefresh(respondToRosterAction, router));
 
   switch (state.kind) {
     case "ANON":

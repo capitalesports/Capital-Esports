@@ -10,6 +10,7 @@ import {
   hashPassword,
   needsRehash,
   PASSWORD_RULES,
+  passwordHashScheme,
   verifyPassword,
 } from "@/lib/password-hash";
 import { isProfileComplete } from "@/lib/profile";
@@ -40,6 +41,14 @@ const WRONG = () =>
 export async function loginWithPassword(
   input: unknown,
   ip: string,
+  options: {
+    /**
+     * Checks a legacy scrypt hash (~28 ms of CPU). The Worker passes one that runs the check in a
+     * separate invocation so the login itself stays within the Free plan's 10 ms (DECISIONS M80);
+     * it throws an AppError when the check can't be done. Default: in-process.
+     */
+    verifyLegacy?: (password: string, stored: string) => Promise<boolean>;
+  } = {},
 ): Promise<{ id: string; profileComplete: boolean }> {
   const { email: raw, password } = parseInput(schema, input);
   const email = normalizeEmail(raw);
@@ -77,7 +86,10 @@ export async function loginWithPassword(
     },
   });
   const stored = user?.passwordHash && user.emailVerifiedAt ? user.passwordHash : null;
-  const ok = await verifyPassword(password, stored ?? DECOY_PASSWORD_HASH);
+  const ok =
+    stored && options.verifyLegacy && passwordHashScheme(stored) === "scrypt"
+      ? await options.verifyLegacy(password, stored)
+      : await verifyPassword(password, stored ?? DECOY_PASSWORD_HASH);
   if (!user || !stored || !ok) throw WRONG();
 
   await assertPhoneNotBanned(user.phone, user.email);

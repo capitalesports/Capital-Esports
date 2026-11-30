@@ -4,7 +4,7 @@ import { siteUrl } from "@/lib/site";
 
 /**
  * Referral link (DECISIONS M52): remember the code for 30 days and open sign-up with it filled in.
- * The code is credited only when a new account is created (see server/auth/referral-cookie.ts).
+ * The code is credited only when a new account is created (see server/auth/referral-claim.ts).
  */
 export async function GET(_request: Request, ctx: RouteContext<"/r/[code]">) {
   const code = normalizeReferralCode((await ctx.params).code);

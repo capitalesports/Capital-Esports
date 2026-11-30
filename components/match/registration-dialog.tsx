@@ -68,7 +68,7 @@ function SavedTeamPicker({
               <li key={m.id}>
                 <label
                   htmlFor={id}
-                  className={`min-h-tap flex items-center gap-3 rounded-md px-2 text-sm ${m.ready ? "cursor-pointer hover:bg-accent" : "opacity-60"}`}
+                  className={`min-h-tap flex items-center gap-3 rounded-md px-2 text-sm ${m.ready ? "hover:bg-accent cursor-pointer" : "opacity-60"}`}
                 >
                   <input
                     id={id}
@@ -246,10 +246,7 @@ export function RegistrationDialog({
       return v.map((msg) => (who ? `${who}: ${msg}` : msg));
     });
   const saveId = useAction(saveGameProfileAction);
-  const idChanged =
-    !playingAs.complete ||
-    me.gameId !== initial.gameId ||
-    me.ign !== initial.ign;
+  const idChanged = !playingAs.complete || me.gameId !== initial.gameId || me.ign !== initial.ign;
 
   const submitLabel = willWaitlist
     ? "Join waitlist"
@@ -309,7 +306,9 @@ export function RegistrationDialog({
         >
           {savedTeam ? (
             <fieldset className="grid grid-cols-2 gap-2">
-              <legend className="mb-1.5 text-sm font-medium">How do you want to add players?</legend>
+              <legend className="mb-1.5 text-sm font-medium">
+                How do you want to add players?
+              </legend>
               {(
                 [
                   ["saved", `Use my team · ${savedTeam.name}`],

@@ -18,7 +18,12 @@ beforeEach(async () => {
   mod = { id: (await createUser({ role: "MODERATOR" })).id, role: "MODERATOR" };
 });
 
-async function reg(matchId: string, userId: string, status: "CONFIRMED" | "WAITLISTED", position: number) {
+async function reg(
+  matchId: string,
+  userId: string,
+  status: "CONFIRMED" | "WAITLISTED",
+  position: number,
+) {
   return testDb().registration.create({ data: { matchId, userId, status, position } });
 }
 
@@ -103,7 +108,10 @@ describe("registrations manager", () => {
     const [a, b] = await Promise.all([createUser(), createUser()]);
     const ra = await paid(m.id, a.id, 1);
     const rb = await reg(m.id, b.id, "WAITLISTED", 2);
-    const out = await adminRemoveRegistration(mod, { registrationId: ra.id, reason: "Wrong game ID" });
+    const out = await adminRemoveRegistration(mod, {
+      registrationId: ra.id,
+      reason: "Wrong game ID",
+    });
     expect(out).toEqual({ refunded: true, promoted: 1 });
     expect((await testDb().registration.findUniqueOrThrow({ where: { id: ra.id } })).status).toBe(
       "CANCELLED",
@@ -135,7 +143,9 @@ describe("registrations manager", () => {
   });
 
   it("promotes a chosen waitlisted entry only when a slot is free", async () => {
-    const m = await createMatch(admin.id, { maxSlots: 1 });
+    // A scrim with a maximum (DECISIONS M75): open-entry scrims are otherwise unlimited, so no cap applies.
+    const m = await createMatch(admin.id);
+    await testDb().match.update({ where: { id: m.id }, data: { entryLimit: 1 } });
     const [a, b, c] = await Promise.all([createUser(), createUser(), createUser()]);
     const ra = await reg(m.id, a.id, "CONFIRMED", 1);
     await reg(m.id, b.id, "WAITLISTED", 2);
@@ -146,7 +156,7 @@ describe("registrations manager", () => {
     await expect(adminPromoteRegistration(mod, { registrationId: ra.id })).rejects.toMatchObject({
       code: "CONFLICT",
     });
-    await testDb().match.update({ where: { id: m.id }, data: { maxSlots: 2 } });
+    await testDb().match.update({ where: { id: m.id }, data: { entryLimit: 2 } });
     expect(await adminPromoteRegistration(mod, { registrationId: rc.id })).toBe("CONFIRMED");
     expect((await testDb().registration.findUniqueOrThrow({ where: { id: rc.id } })).status).toBe(
       "CONFIRMED",

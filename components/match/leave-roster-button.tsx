@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { leaveRosterAction } from "@/app/(site)/scrims/[id]/actions";
+import { leaveRosterAction } from "./registration-client";
 import { useAction } from "@/components/common/use-action";
 import { Button } from "@/components/ui/button";
 
