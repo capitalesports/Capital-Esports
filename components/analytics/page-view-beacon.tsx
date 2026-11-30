@@ -4,8 +4,27 @@ import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { afterLoad } from "@/components/common/after-load";
 
+const VISITOR_KEY = "ce_vid";
+
+/**
+ * A random id for this browser, kept in localStorage (not a cookie, not linked to an account), so
+ * the admin dashboard counts each person once a day. Null where storage is blocked.
+ */
+function visitorId(): string | null {
+  try {
+    let id = localStorage.getItem(VISITOR_KEY);
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem(VISITOR_KEY, id);
+    }
+    return id;
+  } catch {
+    return null;
+  }
+}
+
 function send(path: string) {
-  const body = JSON.stringify({ path });
+  const body = JSON.stringify({ path, v: visitorId() });
   if (navigator.sendBeacon)
     navigator.sendBeacon("/api/analytics", new Blob([body], { type: "application/json" }));
   else

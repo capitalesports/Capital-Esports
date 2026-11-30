@@ -186,7 +186,9 @@ export default async function AdminHomePage() {
             Analytics (last 7 days)
           </h2>
           <div className="card-ds p-4">
-            <p className="text-muted-foreground text-sm">Page views, last 7 days</p>
+            <p className="text-muted-foreground text-sm">
+              Visitors, last 7 days (each person once a day)
+            </p>
             <p className="text-3xl font-bold">{analytics.views}</p>
             <ul className="mt-2 space-y-1 text-sm">
               {analytics.topPaths.map((p) => (

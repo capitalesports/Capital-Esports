@@ -82,7 +82,7 @@ const ROUTE_MUTATIONS: Record<string, string> = {
     "HMAC signature mandatory; payments re-read from Razorpay and checked against our order and amount",
   "app/api/webhooks/cashfree-payouts/route.ts": "HMAC signature mandatory",
   "app/api/analytics/route.ts":
-    "anonymous page-view beacon, path validated, rate-limited, stores no PII",
+    "anonymous page-view beacon, path validated, rate-limited, stores no PII (only a daily hash of a random browser id)",
 };
 
 describe("route handlers", () => {
