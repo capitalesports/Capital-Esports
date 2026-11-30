@@ -1,7 +1,8 @@
 import "server-only";
-import { PrismaNeon } from "@prisma/adapter-neon";
+import { PrismaNeon, PrismaNeonHttp } from "@prisma/adapter-neon";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
+import { requestScopedAdapter } from "@/server/request-scoped-adapter";
 import { cloudflareRequest } from "@/server/runtime";
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
@@ -14,11 +15,12 @@ function connectionString(): string {
 
 /**
  * Cloudflare Workers: a socket opened in one request can't be used by another, so each request gets
- * its own client over Neon's serverless driver (one WebSocket per request: a single subrequest, and
- * interactive transactions still work). Keyed on the per-request context object, so it's dropped
- * with the request.
+ * its own connection over Neon's serverless driver (one WebSocket per request: a single subrequest,
+ * and interactive transactions still work), keyed on the per-request context object. The
+ * PrismaClient itself is shared by the isolate (see server/request-scoped-adapter.ts): creating one
+ * per request cost ~8 ms of CPU, most of the Workers Free 10 ms budget.
  */
-const perRequest = new WeakMap<object, PrismaClient>();
+let workersShared: PrismaClient | null = null;
 
 /**
  * Neon databases (production) go through Neon's serverless driver over WebSocket. Any other Postgres
@@ -34,19 +36,27 @@ export function workersAdapterFor(url: string): "neon" | "pg" {
 }
 
 function workersClient(): PrismaClient | null {
-  const request = cloudflareRequest();
-  if (!request) return null;
-  let client = perRequest.get(request);
-  if (!client) {
+  if (!cloudflareRequest()) return null;
+  if (!workersShared) {
     const url = connectionString();
-    const adapter =
-      workersAdapterFor(url) === "neon"
-        ? new PrismaNeon({ connectionString: url })
-        : new PrismaPg({ connectionString: url, max: 1 });
-    client = new PrismaClient({ adapter });
-    perRequest.set(request, client);
+    const neon = workersAdapterFor(url) === "neon";
+    workersShared = new PrismaClient({
+      adapter: requestScopedAdapter({
+        adapterName: neon ? "@prisma/adapter-neon" : "@prisma/adapter-pg",
+        scope: cloudflareRequest,
+        // Neon: plain queries over HTTP (no per-request WebSocket handshake and auth), transactions
+        // over a WebSocket. Other hosts (local e2e): one pg connection over Workers TCP for both.
+        connect: () =>
+          neon
+            ? new PrismaNeonHttp(url, {}).connect()
+            : new PrismaPg({ connectionString: url, max: 1 }).connect(),
+        connectTransactions: neon
+          ? () => new PrismaNeon({ connectionString: url }).connect()
+          : undefined,
+      }),
+    });
   }
-  return client;
+  return workersShared;
 }
 
 /** Node.js (dev, `next start`, tests, scripts): one long-lived pg pool per process. */

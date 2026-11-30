@@ -74,3 +74,6 @@ next-env.d.ts
 *.cf-build-hold
 /.r2-migration/
 !.env.example
+
+# Previous builds' /_next/static files, kept deployed by scripts/cf-build.mjs
+/.cf-static-history/

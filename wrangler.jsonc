@@ -38,7 +38,8 @@
     { "pattern": "www.capitalesports.in", "custom_domain": true },
   ],
   "observability": { "enabled": true, "head_sampling_rate": 1 },
-  // Free plan: 10 ms CPU per request is fixed. On Workers Paid, uncomment to allow more per request
-  // (no code change needed): "limits": { "cpu_ms": 300000 },
+  // Free plan: 10 ms CPU per request is fixed. worker.ts keeps renders off the request path (edge
+  // cache + R2 page snapshots in UPLOADS under edge-snapshots/), see DECISIONS M79. On Workers Paid,
+  // uncomment to allow more per request (no code change needed): "limits": { "cpu_ms": 300000 },
   "upload_source_maps": false,
 }

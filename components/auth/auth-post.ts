@@ -17,7 +17,11 @@ export async function postJson(url: string, body: unknown): Promise<AuthResponse
     body: JSON.stringify(body),
   });
   const json = (await res.json().catch(() => ({}))) as Partial<AuthResponse>;
-  return { ...json, ok: res.ok && !!json.ok };
+  // A Cloudflare error page (e.g. Error 1102 when the server is briefly over its limits) isn't JSON.
+  const error =
+    json.error ??
+    (res.ok ? undefined : "The server is busy right now. Please try again in a moment.");
+  return { ...json, error, ok: res.ok && !!json.ok };
 }
 
 /** After a login: back to where the player came from, via the profile if it's unfinished. */

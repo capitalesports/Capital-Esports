@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { SNAPSHOT_PREFIX } from "@/lib/edge-cache";
 import { readLocalFile, UPLOAD_CACHE_CONTROL, uploadsBucket } from "@/server/providers/storage";
 
 /** User content on our own origin: never runs as a document, even if a type check were bypassed. */
@@ -11,6 +12,8 @@ const UPLOAD_CSP = "default-src 'none'; sandbox";
 export async function GET(_request: Request, ctx: RouteContext<"/api/files/[...key]">) {
   const { key } = await ctx.params;
   const name = key.join("/");
+  // The bucket also holds the edge cache's page snapshots (worker.ts); those are not uploads.
+  if (name.startsWith(SNAPSHOT_PREFIX)) return new NextResponse("Not found", { status: 404 });
   const bucket = uploadsBucket();
   if (bucket) {
     const object = await bucket.get(name);

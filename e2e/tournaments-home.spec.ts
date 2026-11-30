@@ -222,7 +222,8 @@ test("Valorant bracket with 9 teams: drawn in sign-up order, the 9th gets a bye"
   await expect(bracket.getByText("Final", { exact: true })).toBeVisible();
   await expect(bracket.getByText("Seed1", { exact: true })).toBeVisible();
   await expect(bracket.getByText("Seed8", { exact: true })).toBeVisible();
-  await expect(bracket.getByText("Seed9", { exact: true })).toBeVisible();
+  // The 9th team's bye shows it in round 1 and again where it lands in round 2.
+  await expect(bracket.getByText("Seed9", { exact: true }).first()).toBeVisible();
   await expect(bracket.getByText("Bye: straight to the next round").first()).toBeVisible();
 });
 

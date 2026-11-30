@@ -49,6 +49,19 @@ jobs:
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: npm ci
 
+      # The last builds' /_next/static files stay deployed, because the edge cache serves pages
+      # rendered by them until refreshed (scripts/cf-build.mjs, DECISIONS M79).
+      - name: Restore previous builds' static files
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cf-static-history
+            .open-next/assets/_next/static
+            .open-next/edge-build-id.mjs
+          key: cf-static-${{ github.run_id }}
+          restore-keys: cf-static-
+
       - name: Build and deploy
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: npm run deploy

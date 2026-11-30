@@ -32,14 +32,18 @@ test("in-app inbox: unread badge, list, mark all read", async ({ page }) => {
   });
   await loginViaUi(page, "9811100301", "/dashboard");
   await page.waitForURL(/\/dashboard/);
-  const bell = page.getByRole("link", { name: "Notifications, 2 unread" });
+  // At least our 2: depending on the time of day, the status job may also have sent this new
+  // account a "new scrims open" alert for the seeded scrims.
+  const bell = page.getByRole("link", { name: /^Notifications, \d+ unread$/ });
   await expect(bell).toBeVisible();
+  const unread = await db.notification.count({ where: { userId: user.id, readAt: null } });
+  expect(unread).toBeGreaterThanOrEqual(2);
   await bell.click();
   await expect(page).toHaveURL(/\/notifications$/);
   const list = page.getByRole("list", { name: "Notifications" });
-  await expect(list.getByText("Starting in 30 minutes")).toBeVisible();
-  await expect(list.getByText("Slot confirmed")).toBeVisible();
-  await expect(list.getByLabel("Unread")).toHaveCount(2);
+  for (const title of ["Starting in 30 minutes", "Slot confirmed"]) {
+    await expect(list.getByRole("link", { name: `Unread ${title}` })).toBeVisible();
+  }
   await page.getByRole("button", { name: "Mark all as read" }).click();
   await expect(page.getByText("All caught up")).toBeVisible();
   await expect(page.getByRole("link", { name: "Notifications", exact: true })).toBeVisible();
@@ -81,12 +85,26 @@ test("OG images render for a match, a tournament and a rank card", async ({ page
 
   // Browser and iOS icons come from the same renderer as the PWA icons (app-icon artwork or the gold monogram).
   await page.goto("/");
-  for (const rel of ["icon", "apple-touch-icon"]) {
-    const href = await page.locator(`link[rel="${rel}"]`).first().getAttribute("href");
-    expect(href, rel).toMatch(/^\/(icon|apple-icon)/);
+  for (const [rel, path] of [
+    ["icon", "/icon"],
+    ["apple-touch-icon", "/apple-icon"],
+  ]) {
+    const href = await page
+      .locator(`link[rel="${rel}"][href^="${path}"]`)
+      .first()
+      .getAttribute("href");
+    expect(href, rel).toBeTruthy();
     const res = await request.get(href!);
     expect(res.headers()["content-type"], rel).toContain("image/png");
   }
+  // Google only shows a real /favicon.ico (or a 48 px multiple), listed too.
+  const ico = await page
+    .locator('link[rel="icon"][href^="/favicon.ico"]')
+    .first()
+    .getAttribute("href");
+  const icoRes = await request.get(ico!);
+  expect(icoRes.status()).toBe(200);
+  expect(icoRes.headers()["content-type"]).toMatch(/icon/);
 });
 
 test("empty inbox shows the empty-no-notifications artwork slot", async ({ page }) => {

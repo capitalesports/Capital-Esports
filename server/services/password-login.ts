@@ -5,7 +5,13 @@ import { AppError } from "@/server/errors";
 import { enforceRateLimit } from "@/server/rate-limit";
 import { parseInput } from "@/server/validation";
 import { normalizeEmail } from "@/lib/input-rules";
-import { hashPassword, PASSWORD_RULES, verifyPassword } from "@/lib/password-hash";
+import {
+  DECOY_PASSWORD_HASH,
+  hashPassword,
+  needsRehash,
+  PASSWORD_RULES,
+  verifyPassword,
+} from "@/lib/password-hash";
 import { isProfileComplete } from "@/lib/profile";
 import { assertAccountCanLogIn, assertPhoneNotBanned } from "./auth";
 
@@ -18,9 +24,6 @@ const schema = z.object({
   email: z.string().max(254),
   password: z.string().min(1, "Enter your password").max(PASSWORD_RULES.max),
 });
-
-/** A hash to compare against when the email is unknown, so both cases take the same time. */
-let decoy: Promise<string> | null = null;
 
 const WRONG = () =>
   new AppError(
@@ -55,16 +58,37 @@ export async function loginWithPassword(
     rate,
   );
 
+  // Only the columns the checks below need (no game profiles: the result is just id + completeness).
   const user = await db.user.findUnique({
     where: { email },
-    include: { gameProfiles: { select: { game: true } } },
+    select: {
+      id: true,
+      phone: true,
+      email: true,
+      passwordHash: true,
+      emailVerifiedAt: true,
+      displayName: true,
+      dateOfBirth: true,
+      deletedAt: true,
+      mergedIntoId: true,
+      bannedAt: true,
+      bannedUntil: true,
+      banReason: true,
+    },
   });
   const stored = user?.passwordHash && user.emailVerifiedAt ? user.passwordHash : null;
-  decoy ??= hashPassword("decoy-password-never-matches");
-  const ok = await verifyPassword(password, stored ?? (await decoy));
+  const ok = await verifyPassword(password, stored ?? DECOY_PASSWORD_HASH);
   if (!user || !stored || !ok) throw WRONG();
 
   await assertPhoneNotBanned(user.phone, user.email);
   assertAccountCanLogIn(user);
+  // Legacy scrypt (or older iteration count): upgrade now that we know the password (M79). Only if
+  // the stored value is still the one checked, so a concurrent password change is never overwritten.
+  if (needsRehash(stored)) {
+    await db.user.updateMany({
+      where: { id: user.id, passwordHash: stored },
+      data: { passwordHash: await hashPassword(password) },
+    });
+  }
   return { id: user.id, profileComplete: isProfileComplete(user) };
 }

@@ -31,7 +31,7 @@ describe("email + password sign-up", () => {
     expect(await startPasswordSignup(form(), IP)).toEqual({ email: "rohan@example.in" });
     const pending = await testDb().user.findUniqueOrThrow({ where: { email: "rohan@example.in" } });
     expect(pending).toMatchObject({ displayName: "Rohan", emailVerifiedAt: null, phone: null });
-    expect(pending.passwordHash).toMatch(/^scrypt\$/);
+    expect(pending.passwordHash).toMatch(/^pbkdf2-sha256\$20000\$/);
 
     const out = await confirmPasswordSignup({
       email: "rohan@example.in",

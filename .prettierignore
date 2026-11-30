@@ -9,5 +9,6 @@ prisma/migrations
 docs/SPEC.md
 docs/PHASES.md
 .open-next
+.cf-static-history
 .wrangler
 public/og-fonts

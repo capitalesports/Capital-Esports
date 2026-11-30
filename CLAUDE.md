@@ -7,7 +7,7 @@ Production esports site for India (Free Fire, BGMI, Valorant). **docs/SPEC.md is
 ## Stack (do not substitute)
 
 - Next.js 16 (App Router, TypeScript strict), Tailwind CSS v4, shadcn/ui (Radix base, `components/ui`)
-- Prisma 7 + PostgreSQL: `@prisma/adapter-pg` on Node; on Cloudflare Workers a per-request client via `@prisma/adapter-neon` (Neon hosts) or `pg` over Workers TCP (any other host), see `server/db.ts`. Two generated clients (gitignored, `prisma generate` on postinstall): `generated/prisma` (Node) and `generated/prisma-workerd` (static `.wasm` import; the Cloudflare build aliases to it)
+- Prisma 7 + PostgreSQL: `@prisma/adapter-pg` on Node; on Cloudflare Workers one PrismaClient per isolate whose adapter (`server/request-scoped-adapter.ts`) gives each request its own `@prisma/adapter-neon` connection (Neon hosts) or `pg` over Workers TCP (any other host), see `server/db.ts` — never create a PrismaClient per request on Workers (~8 ms CPU each, DECISIONS M79). Two generated clients (gitignored, `prisma generate` on postinstall): `generated/prisma` (Node) and `generated/prisma-workerd` (static `.wasm` import; the Cloudflare build aliases to it)
 - Firebase Phone Auth on the client for OTP only; our own session = signed JWT (jose, HS256) in an httpOnly cookie
 - Zod for all input validation; server actions or route handlers for mutations
 - Razorpay Checkout for entry fees (DECISIONS M43; Cashfree PG + Payouts remain as an alternative); Web Push via VAPID (Phase 7)

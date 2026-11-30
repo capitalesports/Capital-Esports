@@ -71,7 +71,7 @@ const ROUTE_MUTATIONS: Record<string, string> = {
   "app/api/auth/google/route.ts":
     "Google ID token verified server-side (jose against Google's securetoken keys; stub only off-production), same-origin check, IP rate limit, ban checks",
   "app/api/auth/password/route.ts":
-    "scrypt hashes, verified email required, same answer for unknown email/no password/wrong password, same-origin check, rate limits per IP and email, ban checks",
+    "salted PBKDF2-SHA256 hashes (legacy scrypt upgraded on login), verified email required, same answer for unknown email/no password/wrong password, same-origin check, rate limits per IP and email, ban checks",
   "app/api/auth/signup/route.ts":
     "same-origin check, Zod validation, rate limits per IP and email, ban check, account can't log in until the emailed code is entered",
   "app/api/auth/signup/verify/route.ts":

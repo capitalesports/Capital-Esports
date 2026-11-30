@@ -3,7 +3,7 @@
  *
  *   $env:STAFF_PASSWORD = "..."; npx tsx scripts/set-staff-password.ts --phone +919876543210 --email you@example.com
  *
- * The password comes from STAFF_PASSWORD (never a command-line argument) and only its scrypt hash is
+ * The password comes from STAFF_PASSWORD (never a command-line argument) and only its PBKDF2 hash is
  * stored. The email is set as the account's verified email. Writes an AuditLog entry.
  */
 import "dotenv/config";

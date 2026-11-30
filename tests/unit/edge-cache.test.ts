@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CONTENT_TTL,
+  copyFreshness,
   edgeCacheKey,
   edgeCachePolicy,
   edgeCacheTtl,
@@ -10,6 +11,8 @@ import {
   isStorableResponse,
   PAGE_STALE,
   PAGE_TTL,
+  SNAPSHOT_PREFIX,
+  snapshotKey,
   UPLOAD_TTL,
 } from "@/lib/edge-cache";
 
@@ -135,19 +138,29 @@ describe("isStorableResponse", () => {
     expect(
       isStorableResponse(
         200,
-        h({ "content-type": "text/html; charset=utf-8", "cache-control": "private, no-cache, no-store" }),
+        h({
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "private, no-cache, no-store",
+        }),
       ),
     ).toBe(true);
     expect(isStorableResponse(200, h({ "content-type": "text/x-component" }))).toBe(true);
-    expect(isStorableResponse(200, h({ "content-type": "image/png", "cache-control": "public" }))).toBe(true);
+    expect(
+      isStorableResponse(200, h({ "content-type": "image/png", "cache-control": "public" })),
+    ).toBe(true);
   });
 
   it("refuses errors, redirects, cookies and private non-page responses", () => {
     expect(isStorableResponse(404, h({ "content-type": "text/html" }))).toBe(false);
     expect(isStorableResponse(307, h({}))).toBe(false);
-    expect(isStorableResponse(200, h({ "content-type": "text/html", "set-cookie": "a=b" }))).toBe(false);
+    expect(isStorableResponse(200, h({ "content-type": "text/html", "set-cookie": "a=b" }))).toBe(
+      false,
+    );
     expect(
-      isStorableResponse(200, h({ "content-type": "application/json", "cache-control": "private, no-store" })),
+      isStorableResponse(
+        200,
+        h({ "content-type": "application/json", "cache-control": "private, no-store" }),
+      ),
     ).toBe(false);
   });
 });
@@ -167,19 +180,64 @@ describe("stale-while-revalidate", () => {
   });
 
   it("gives pages a long stale window and uploads none", () => {
-    expect(edgeCachePolicy("GET", site("/"), headers())).toEqual({ ttl: PAGE_TTL, stale: PAGE_STALE, scope: "shared" });
+    expect(edgeCachePolicy("GET", site("/"), headers())).toEqual({
+      ttl: PAGE_TTL,
+      stale: PAGE_STALE,
+      scope: "shared",
+    });
     expect(edgeCachePolicy("GET", site("/scrims/m1"), headers())?.scope).toBe("anonymous");
-    expect(edgeCachePolicy("GET", site("/api/files/a/b.webp"), headers())).toMatchObject({ stale: 0, scope: "public" });
+    expect(edgeCachePolicy("GET", site("/api/files/a/b.webp"), headers())).toMatchObject({
+      stale: 0,
+      scope: "public",
+    });
   });
 });
 
-describe("edgeCacheKey per build", () => {
-  it("gives every deploy its own entries so cached pages match that build's JS/CSS", () => {
-    const url = new URL("https://capitalesports.in/faq");
-    const a = edgeCacheKey(url, new Headers(), "buildA");
-    const b = edgeCacheKey(url, new Headers(), "buildB");
-    expect(a).not.toBe(b);
-    expect(a).toContain("__edge_build=buildA");
-    expect(edgeCacheKey(url, new Headers())).toBe("https://capitalesports.in/faq");
+describe("copies across deploys (DECISIONS M79)", () => {
+  const policy = { ttl: 60, stale: 3600 };
+  const t0 = Date.UTC(2026, 11, 1, 12, 0, 0);
+
+  it("keys copies without the build, so a deploy doesn't empty the cache", () => {
+    expect(edgeCacheKey(site("/faq"), headers())).toBe("https://capitalesports.in/faq");
+  });
+
+  it("serves another build's copy as stale (refreshed in the background), never as fresh", () => {
+    expect(copyFreshness(t0, "buildA", "buildA", t0 + 1_000, policy)).toBe("fresh");
+    expect(copyFreshness(t0, "buildA", "buildB", t0 + 1_000, policy)).toBe("stale");
+    expect(copyFreshness(t0, null, "buildB", t0 + 1_000, policy)).toBe("stale");
+    expect(copyFreshness(t0, "buildA", "buildB", t0 + 3_661_000, policy)).toBe("expired");
+  });
+});
+
+describe("cache keys can't be busted by tracking or junk query strings", () => {
+  it("drops click/campaign ids and sorts the rest", () => {
+    expect(
+      edgeCacheKey(site("/scrims?utm_source=ig&game=bgmi&fbclid=x&date=today"), headers()),
+    ).toBe("https://capitalesports.in/scrims?date=today&game=bgmi");
+    expect(edgeCacheKey(site("/?gclid=1&utm_campaign=a"), headers())).toBe(
+      "https://capitalesports.in/",
+    );
+  });
+
+  it("ignores every query on text pages, except the RSC hash", () => {
+    const policy = edgeCachePolicy("GET", site("/rules"), headers())!;
+    expect(policy.ignoreQuery).toBe(true);
+    expect(edgeCacheKey(site("/rules?x=123&r=abc"), headers(), policy)).toBe(
+      "https://capitalesports.in/rules",
+    );
+    expect(edgeCacheKey(site("/rules?_rsc=1a2b&x=1"), headers({ rsc: "1" }), policy)).toBe(
+      "https://capitalesports.in/rules?_rsc=1a2b&__edge_rsc=1",
+    );
+    // Pages whose query matters keep it.
+    expect(edgeCachePolicy("GET", site("/scrims"), headers())?.ignoreQuery).toBeUndefined();
+  });
+});
+
+describe("R2 page snapshots", () => {
+  it("are kept for full documents only, under their own prefix", () => {
+    const doc = edgeCacheKey(site("/scrims?game=bgmi"), headers());
+    expect(snapshotKey(doc)).toBe(`${SNAPSHOT_PREFIX}${encodeURIComponent("/scrims?game=bgmi")}`);
+    expect(snapshotKey(edgeCacheKey(site("/scrims?_rsc=x"), headers({ rsc: "1" })))).toBeNull();
+    expect(snapshotKey(edgeCacheKey(site("/"), headers()))).toBe(`${SNAPSHOT_PREFIX}%2F`);
   });
 });

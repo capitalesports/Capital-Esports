@@ -8,8 +8,20 @@
 // - NEXT_PUBLIC_* values are inlined into the browser bundle at build time, so they are supplied
 //   here from cloudflare/build.<profile>.env (public values only; never put a secret there).
 // - CLOUDFLARE_BUILD=1 makes next.config.ts use the workerd Prisma client.
+// - The edge cache serves copies rendered by earlier builds while it refreshes them (DECISIONS M79),
+//   so the hashed /_next/static files of the last few builds stay deployed next to the new ones
+//   (kept between builds in .cf-static-history/, which CI restores with actions/cache).
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -29,12 +41,48 @@ function readPublicEnv(file) {
     const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
     if (!m || line.trimStart().startsWith("#")) continue;
     if (!m[1].startsWith("NEXT_PUBLIC_")) {
-      console.error(`cf-build: ${path.basename(file)} may only contain NEXT_PUBLIC_* keys (${m[1]})`);
+      console.error(
+        `cf-build: ${path.basename(file)} may only contain NEXT_PUBLIC_* keys (${m[1]})`,
+      );
       process.exit(1);
     }
     out[m[1]] = m[2].replace(/^"(.*)"$/, "$1");
   }
   return out;
+}
+
+const STATIC_DIR = path.join(root, ".open-next", "assets", "_next", "static");
+const HISTORY_DIR = path.join(root, ".cf-static-history");
+const KEEP_BUILDS = 3;
+
+/** Saves the previous build's /_next/static (before it is replaced) under its build id. */
+function saveStaticHistory() {
+  const idFile = path.join(root, ".open-next", "edge-build-id.mjs");
+  if (!existsSync(STATIC_DIR) || !existsSync(idFile)) return;
+  const id = /"([^"]+)"/.exec(readFileSync(idFile, "utf8"))?.[1];
+  if (!id || !/^[\w-]+$/.test(id)) return;
+  const target = path.join(HISTORY_DIR, id);
+  if (!existsSync(target)) cpSync(STATIC_DIR, target, { recursive: true });
+}
+
+/** Adds the last KEEP_BUILDS - 1 builds' static files to the new build (never overwriting). */
+function restoreStaticHistory(currentId) {
+  if (!existsSync(HISTORY_DIR)) return;
+  const builds = readdirSync(HISTORY_DIR)
+    .filter((d) => d !== currentId)
+    .map((d) => ({ d, t: statSync(path.join(HISTORY_DIR, d)).mtimeMs }))
+    .sort((a, b) => b.t - a.t);
+  for (const { d } of builds.slice(KEEP_BUILDS - 1)) {
+    rmSync(path.join(HISTORY_DIR, d), { recursive: true, force: true });
+  }
+  for (const { d } of builds.slice(0, KEEP_BUILDS - 1)) {
+    cpSync(path.join(HISTORY_DIR, d), STATIC_DIR, {
+      recursive: true,
+      force: false,
+      errorOnExist: false,
+    });
+    console.log(`cf-build: kept /_next/static from build ${d}`);
+  }
 }
 
 const BAKED_ENV_FILES = [".env", ".env.production", ".env.local", ".env.production.local"];
@@ -52,7 +100,9 @@ function restore() {
 for (const name of BAKED_ENV_FILES) {
   const file = path.join(root, name);
   if (existsSync(file + HOLD_SUFFIX)) {
-    console.error(`cf-build: ${name}${HOLD_SUFFIX} exists from an interrupted build; rename it back to ${name} first.`);
+    console.error(
+      `cf-build: ${name}${HOLD_SUFFIX} exists from an interrupted build; rename it back to ${name} first.`,
+    );
     process.exit(1);
   }
 }
@@ -64,7 +114,8 @@ if (process.platform === "win32") {
   env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ""} --require "${shim}"`.trim();
 }
 // Values that must not leak from the calling shell into the bundle's process.env fallbacks.
-for (const key of ["DATABASE_URL", "SESSION_SECRET", "CRON_SECRET", "AUTH_OTP_STUB"]) delete env[key];
+for (const key of ["DATABASE_URL", "SESSION_SECRET", "CRON_SECRET", "AUTH_OTP_STUB"])
+  delete env[key];
 
 let status = 1;
 try {
@@ -82,6 +133,7 @@ try {
     });
   }
   console.log(`cf-build: profile ${profile}`);
+  if (profile === "production") saveStaticHistory();
   const passthrough =
     profileArg >= 0 ? args.filter((_, i) => i !== profileArg && i !== profileArg + 1) : args;
   const result = spawnSync("npx", ["opennextjs-cloudflare", "build", ...passthrough], {
@@ -92,13 +144,19 @@ try {
   });
   status = result.status ?? 1;
   if (status === 0) {
-    // worker.ts keys the edge cache by build, so cached pages never point at another build's JS/CSS.
+    // worker.ts stamps cached copies with the build; another build's copy is served as stale.
     const buildId = readFileSync(path.join(root, ".next", "BUILD_ID"), "utf8").trim();
     writeFileSync(
       path.join(root, ".open-next", "edge-build-id.mjs"),
       `export default ${JSON.stringify(buildId)};
 `,
     );
+    if (profile === "production") {
+      // Record this build too, so the next build can keep its files.
+      const own = path.join(HISTORY_DIR, buildId);
+      if (!existsSync(own)) cpSync(STATIC_DIR, own, { recursive: true });
+      restoreStaticHistory(buildId);
+    }
   }
 } finally {
   restore();

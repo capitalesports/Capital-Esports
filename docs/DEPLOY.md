@@ -148,9 +148,12 @@ Repeat a restore drill at least once per quarter.
 2. Log in with a real phone number; open `/dashboard`.
 3. Open a scrim page; check times are in IST.
 4. As admin, open `/admin/matches`.
-5. `curl -sI https://capitalesports.in/` twice while logged out: the second response has `x-edge-cache: HIT`.
-6. `npx wrangler tail` while opening pages: no `exceededCpu` outcomes (Error 1102).
-7. Check Sentry receives a test event (only when `NEXT_PUBLIC_SENTRY_DSN` is set).
+5. `curl -sI https://capitalesports.in/` twice while logged out: the second response has `x-edge-cache: HIT` (or `STALE` / `HIT-R2` / `STALE-R2`: served from a copy while it refreshes, DECISIONS M79).
+6. `npx wrangler tail --format json` while opening pages: no `exceededCpu` outcomes (Error 1102). Cached pages, `/api/me` without a cookie and logout should show 0–2 ms of `cpuTime`.
+7. Password logins re-hash legacy scrypt passwords to PBKDF2 on success; `npx tsx scripts/password-hash-report.ts` (with the production `DATABASE_URL`) shows how many legacy hashes remain.
+8. Check Sentry receives a test event (only when `NEXT_PUBLIC_SENTRY_DSN` is set).
+
+Test a risky Worker change on a sliver of traffic first: `npx wrangler versions upload`, then `npx wrangler versions deploy <current>@99% <new>@1%`, and send your own requests to the new version with the header `Cloudflare-Workers-Version-Overrides: capital-esports="<new version id>"`. Roll back with `npx wrangler rollback <version id>` (version ids: `npx wrangler deployments list`); the git tag `pre-free-plan-cpu-fix` marks the code before M79.
 
 ## 9. Rollback to Vercel
 
