@@ -153,7 +153,7 @@ Repeat a restore drill at least once per quarter.
 7. Password logins re-hash legacy scrypt passwords to PBKDF2 on success; `npx tsx scripts/password-hash-report.ts` (with the production `DATABASE_URL`) shows how many legacy hashes remain.
 8. Check Sentry receives a test event (only when `NEXT_PUBLIC_SENTRY_DSN` is set).
 
-Test a risky Worker change on a sliver of traffic first: `npx wrangler versions upload`, then `npx wrangler versions deploy <current>@99% <new>@1%`, and send your own requests to the new version with the header `Cloudflare-Workers-Version-Overrides: capital-esports="<new version id>"`. Roll back with `npx wrangler rollback <version id>` (version ids: `npx wrangler deployments list`); the git tag `pre-free-plan-cpu-fix` marks the code before M79.
+Test a risky Worker change on a sliver of traffic first: `npx wrangler versions upload`, then `npx wrangler versions deploy <current>@99% <new>@1%`, and send your own requests to the new version with the header `Cloudflare-Workers-Version-Overrides: capital-esports="<new version id>"`. Roll back with `npx wrangler rollback <version id>` (version ids: `npx wrangler deployments list`); the git tag `pre-free-plan-cpu-fix` marks the code before M79 and `pre-m80-worker-lanes` the code before M80 (Worker version 387a69a7). Note: CI does not deploy yet (it fails at `npm ci` and the gitleaks scan); production is deployed with `npm run deploy` or the versions commands above.
 
 ## 9. Rollback to Vercel
 

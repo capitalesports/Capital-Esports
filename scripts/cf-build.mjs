@@ -55,10 +55,16 @@ const STATIC_DIR = path.join(root, ".open-next", "assets", "_next", "static");
 const HISTORY_DIR = path.join(root, ".cf-static-history");
 const KEEP_BUILDS = 3;
 
-/** Saves the previous build's /_next/static (before it is replaced) under its build id. */
+/** Marks which profile built .open-next/, so only production builds go into the history. */
+const PROFILE_FILE = path.join(root, ".open-next", "edge-build-profile");
+
+/** Saves the previous production build's /_next/static (before it is replaced) under its build id. */
 function saveStaticHistory() {
   const idFile = path.join(root, ".open-next", "edge-build-id.mjs");
   if (!existsSync(STATIC_DIR) || !existsSync(idFile)) return;
+  // An e2e build in between must not push a deployed build's files out of the history.
+  if (existsSync(PROFILE_FILE) && readFileSync(PROFILE_FILE, "utf8").trim() !== "production")
+    return;
   const id = /"([^"]+)"/.exec(readFileSync(idFile, "utf8"))?.[1];
   if (!id || !/^[\w-]+$/.test(id)) return;
   const target = path.join(HISTORY_DIR, id);
@@ -151,6 +157,7 @@ try {
       `export default ${JSON.stringify(buildId)};
 `,
     );
+    writeFileSync(PROFILE_FILE, profile);
     if (profile === "production") {
       // Record this build too, so the next build can keep its files.
       const own = path.join(HISTORY_DIR, buildId);
