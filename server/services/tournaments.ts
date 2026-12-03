@@ -293,7 +293,7 @@ const updateSchema = z.object({
   entryLimit: z.preprocess((v) => (v === "" ? null : v), entryLimitNumber.nullable().optional()),
   rulesMarkdown: z.string().max(20_000),
   streamUrl: httpsOrEmpty,
-  /** Structure: only while nobody has signed up and no lobby/bracket match exists. */
+  /** Structure: only while no lobby/bracket match exists; with sign-ups, only the start (M81). */
   startsAt: z.preprocess(blankToUndefined, istDateTime.optional()),
   mode: z.preprocess(blankToUndefined, z.enum(MATCH_MODES).optional()),
 });
@@ -318,11 +318,29 @@ async function structureChange(tx: Tx, t: TournamentRow, v: z.infer<typeof updat
       : 0,
     tx.match.count({ where: { tournamentId: t.id, isEntryList: false } }),
   ]);
-  if (signedUp || matches) {
+  if (matches) {
     throw new AppError(
       "CONFLICT",
-      "Start time and mode can only change while nobody has signed up and no matches exist.",
+      "Start time and mode can only change while no lobby or bracket games exist.",
     );
+  }
+  // With sign-ups (DECISIONS M81): the start may still move, every sign-up keeps its place, but
+  // the mode can't (it decides team sizes), and the new start must leave a closing time ahead.
+  if (signedUp) {
+    if (mode !== t.mode) {
+      throw new AppError("CONFLICT", "The mode can't change once players have signed up.", {
+        mode: ["Players have already signed up"],
+      });
+    }
+    const issue = registrationWindowIssues(
+      null,
+      addMinutes(startsAt, -CLOSE_OFFSET_MIN),
+      startsAt,
+    )[0];
+    if (issue) {
+      const message = `Pick a start at least ${CLOSE_OFFSET_MIN} minutes from now.`;
+      throw new AppError("VALIDATION", message, { startsAt: [message] });
+    }
   }
   if (!MODES_FOR_GAME[t.game].includes(mode))
     throw new AppError("VALIDATION", "This mode is not available for this game.", {

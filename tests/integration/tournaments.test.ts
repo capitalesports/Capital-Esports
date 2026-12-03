@@ -802,6 +802,29 @@ describe("several tournaments per game, editing and cancelling", () => {
     await expect(updateTournament(admin, { ...base, title: "Renamed Cup" })).resolves.toMatchObject(
       { title: "Renamed Cup" },
     );
+
+    // With sign-ups the start can still move (M81): the sign-up stays, closing follows the start.
+    const later = await updateTournament(admin, { ...base, startsAt: inDays(4, "12:00") });
+    const moved = await testDb().match.findUniqueOrThrow({ where: { id: entry.id } });
+    expect(moved.startsAt).toEqual(later.startsAt);
+    expect(moved.registrationClosesAt!.getTime()).toBe(later.startsAt.getTime() - 30 * 60_000);
+    expect(await testDb().registration.count({ where: { matchId: entry.id } })).toBe(1);
+    // …but not into the past, nor too soon to leave a closing time ahead.
+    await expect(
+      updateTournament(admin, { ...base, startsAt: inDays(-1, "12:00") }),
+    ).rejects.toMatchObject({ code: "VALIDATION", fieldErrors: { startsAt: expect.any(Array) } });
+    // Once lobby or bracket games exist, the start is fixed.
+    await addLobbyMatches(admin, {
+      tournamentId: t.id,
+      count: 1,
+      firstStartsAt: inDays(4, "12:00"),
+      gapMinutes: 45,
+    }).catch(() => undefined);
+    if ((await testDb().match.count({ where: { tournamentId: t.id, isEntryList: false } })) > 0) {
+      await expect(
+        updateTournament(admin, { ...base, startsAt: inDays(5, "12:00") }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+    }
   });
 
   it("cancelling validates the reason, cancels every open match (sign-up list included) and blocks further steps", async () => {

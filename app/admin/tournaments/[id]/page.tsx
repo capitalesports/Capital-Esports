@@ -75,7 +75,9 @@ export default async function AdminTournamentPage({
     matches.every((m) => m.status === "COMPLETED" || m.status === "CANCELLED");
   const cancelled = !!t.cancelledAt;
   const locked = !!entry && !["UPCOMING", "REGISTRATION_OPEN"].includes(entry.status);
-  const structureEditable = !cancelled && matches.length === 0 && !entry?.registrations.length;
+  // Start, mode and fee while no games exist; once players signed up, only the start (M81).
+  const structureEditable = !cancelled && matches.length === 0;
+  const startOnly = !!entry?.registrations.length;
   const hasResultsPending = matches.some((m) => m.status === "RESULTS_PENDING");
 
   return (
@@ -152,6 +154,7 @@ export default async function AdminTournamentPage({
                   }
                 : undefined
             }
+            startOnly={startOnly}
             paymentsEnabled={paymentsEnabled()}
           />
           {cancelled ? null : t.format === "LOBBY_POINTS" ? (

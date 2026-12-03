@@ -279,17 +279,22 @@ export interface TournamentStructure {
   entryFee: string;
 }
 
-/** Start time, mode and entry fee: editable only while nobody has signed up and no matches exist. */
+/**
+ * Start time, mode and entry fee: editable while no lobby or bracket games exist. Once players have
+ * signed up only the start can move (M81): their places stay, the mode and fee are what they agreed to.
+ */
 function StructureFields({
   s,
   onChange,
   fieldErrors,
   paymentsEnabled,
+  startOnly,
 }: {
   s: TournamentStructure;
   onChange: (s: TournamentStructure) => void;
   fieldErrors: Record<string, string[] | undefined>;
   paymentsEnabled: boolean;
+  startOnly: boolean;
 }) {
   const bracket = isHeadToHead(s.mode);
   return (
@@ -298,7 +303,11 @@ function StructureFields({
         <FormField
           id="e-startsAt"
           label="Tournament starts (IST)"
-          help="Changing it resets registration to close 30 minutes before; adjust it in the Registration box"
+          help={
+            startOnly
+              ? "Everyone who signed up keeps their place. Registration then closes 30 minutes before the new start."
+              : "Changing it resets registration to close 30 minutes before; adjust it in the Registration box"
+          }
           errors={fieldErrors.startsAt}
         >
           <IstDateTimePicker
@@ -310,37 +319,41 @@ function StructureFields({
           />
         </FormField>
       </div>
-      <FormField
-        id="e-mode"
-        label="Mode"
-        help={bracket ? undefined : capacityText(s.game, s.mode)}
-        errors={fieldErrors.mode}
-      >
-        <NativeSelect
-          id="e-mode"
-          value={s.mode}
-          onChange={(e) => onChange({ ...s, mode: e.target.value as MatchMode })}
-        >
-          {MODES_FOR_GAME[s.game].map((m) => (
-            <option key={m} value={m}>
-              {modeOptionLabel(s.game, m)}
-            </option>
-          ))}
-        </NativeSelect>
-      </FormField>
-      <FormField
-        id="e-fee"
-        label="Entry fee (₹)"
-        help={entryFeeHelp(paymentsEnabled, isTeamMode(s.mode))}
-        errors={fieldErrors.entryFee}
-      >
-        <Input
-          id="e-fee"
-          inputMode="decimal"
-          value={s.entryFee}
-          onChange={(e) => onChange({ ...s, entryFee: e.target.value })}
-        />
-      </FormField>
+      {startOnly ? null : (
+        <>
+          <FormField
+            id="e-mode"
+            label="Mode"
+            help={bracket ? undefined : capacityText(s.game, s.mode)}
+            errors={fieldErrors.mode}
+          >
+            <NativeSelect
+              id="e-mode"
+              value={s.mode}
+              onChange={(e) => onChange({ ...s, mode: e.target.value as MatchMode })}
+            >
+              {MODES_FOR_GAME[s.game].map((m) => (
+                <option key={m} value={m}>
+                  {modeOptionLabel(s.game, m)}
+                </option>
+              ))}
+            </NativeSelect>
+          </FormField>
+          <FormField
+            id="e-fee"
+            label="Entry fee (₹)"
+            help={entryFeeHelp(paymentsEnabled, isTeamMode(s.mode))}
+            errors={fieldErrors.entryFee}
+          >
+            <Input
+              id="e-fee"
+              inputMode="decimal"
+              value={s.entryFee}
+              onChange={(e) => onChange({ ...s, entryFee: e.target.value })}
+            />
+          </FormField>
+        </>
+      )}
     </>
   );
 }
@@ -348,6 +361,7 @@ function StructureFields({
 export function EditTournamentForm({
   t,
   structure,
+  startOnly = false,
   paymentsEnabled,
 }: {
   t: {
@@ -363,6 +377,8 @@ export function EditTournamentForm({
   };
   /** Present only while start, mode and entry fee may still change. */
   structure?: TournamentStructure;
+  /** Players have signed up: only the start may change (M81). */
+  startOnly?: boolean;
   paymentsEnabled: boolean;
 }) {
   const [v, setV] = useState(t);
@@ -382,11 +398,9 @@ export function EditTournamentForm({
             streamUrl: v.streamUrl || undefined,
             entryLimit: v.entryLimit,
             ...(s
-              ? {
-                  startsAt: s.startsAt,
-                  mode: s.mode,
-                  entryFee: s.entryFee,
-                }
+              ? startOnly
+                ? { startsAt: s.startsAt }
+                : { startsAt: s.startsAt, mode: s.mode, entryFee: s.entryFee }
               : {}),
           });
         }}
@@ -397,6 +411,7 @@ export function EditTournamentForm({
             onChange={setS}
             fieldErrors={fieldErrors}
             paymentsEnabled={paymentsEnabled}
+            startOnly={startOnly}
           />
         ) : null}
         <FormField id="e-title" label="Title" errors={fieldErrors.title}>
