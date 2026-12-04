@@ -14,7 +14,7 @@ export async function savePointsConfigAction(input: {
   tournamentMultiplier: string;
 }) {
   return runAction(async () => {
-    await savePointsConfig(await requireAdmin(), input);
+    await savePointsConfig(await requireAdmin("points"), input);
     revalidatePath("/admin/points");
   }, "Points saved");
 }

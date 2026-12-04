@@ -34,18 +34,31 @@ describe("admin route guards", () => {
   });
 
   it.each(pages.map((p) => [routeOf(p), p]))("%s calls requireStaffPage", (_route, file) => {
-    expect(readFileSync(file, "utf8")).toMatch(/await requireStaffPage\(/);
+    // The Staff access page is owner-only (DECISIONS M82).
+    expect(readFileSync(file, "utf8")).toMatch(/await require(StaffPage|OwnerPage)\(/);
   });
 
   it.each(pages.map((p) => [routeOf(p)]))("%s: moderators only reach their sections", (route) => {
     const concrete = route.replace(/\[id\]/g, "abc");
-    const section = ADMIN_SECTIONS.find((s) => concrete === s.href || concrete.startsWith(`${s.href}/`));
+    const section = ADMIN_SECTIONS.find(
+      (s) => concrete === s.href || concrete.startsWith(`${s.href}/`),
+    );
     expect(canAccessAdminPath("ADMIN", concrete)).toBe(true);
-    expect(canAccessAdminPath("MODERATOR", concrete)).toBe(section ? section.roles.includes("MODERATOR") : true);
+    expect(canAccessAdminPath("MODERATOR", concrete)).toBe(
+      section ? section.roles.includes("MODERATOR") : true,
+    );
   });
 
   it("keeps Users, Content, Seasons, Prizes, Tournaments and Audit away from moderators", () => {
-    for (const p of ["/admin/users", "/admin/users/1", "/admin/content", "/admin/seasons", "/admin/payouts", "/admin/tournaments", "/admin/audit"]) {
+    for (const p of [
+      "/admin/users",
+      "/admin/users/1",
+      "/admin/content",
+      "/admin/seasons",
+      "/admin/payouts",
+      "/admin/tournaments",
+      "/admin/audit",
+    ]) {
       expect(canAccessAdminPath("MODERATOR", p)).toBe(false);
     }
   });
@@ -56,7 +69,11 @@ describe("admin route guards", () => {
       const src = readFileSync(file, "utf8");
       const exported = src.split(/export async function /).slice(1);
       expect(exported.length).toBeGreaterThan(0);
-      for (const body of exported) expect(body).toMatch(/await require(Moderator|Admin)\(\)/);
+      for (const body of exported) {
+        expect(body).toMatch(
+          /await (require(Moderator|Admin)\("[a-z-]+"\)|requireOwner\(\)|usersWriter\()/,
+        );
+      }
     },
   );
 });

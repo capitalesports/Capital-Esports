@@ -3,9 +3,11 @@ import { IntentLink as Link } from "@/components/common/intent-link";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { AdminNav } from "@/components/admin/admin-nav";
+import { ViewOnlyScope } from "@/components/admin/view-only-scope";
 import { BrandLogo } from "@/components/layout/brand-logo";
 import { requirePageUser } from "@/server/auth/guards";
-import { canAccessAdminPath, sectionsForRole } from "@/lib/admin-nav";
+import { canAccessAdminPath, navForViewer } from "@/lib/admin-nav";
+import { STAFF_ACCESS_HREF, staffCanOpen } from "@/lib/staff-permissions";
 import { SITE_NAME } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -15,11 +17,16 @@ export const metadata: Metadata = {
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await requirePageUser("/admin");
-  if (user.role === "PLAYER") notFound();
-  // Hard 404 (before any streaming) when a moderator opens an admin-only section; pages re-check too.
+  const staff = user.staffPermissions;
+  // Players see a 404 unless the owner gave them staff access (DECISIONS M82).
+  if (user.role === "PLAYER" && !staff) notFound();
+  // Hard 404 (before any streaming) when someone opens a section they may not; pages re-check too.
   const pathname = (await headers()).get("x-pathname") ?? "/admin";
-  if (!canAccessAdminPath(user.role, pathname)) notFound();
-  const sections = sectionsForRole(user.role).map(({ href, label }) => ({ href, label }));
+  if (staff ? !staffCanOpen(staff, pathname) : !canAccessAdminPath(user.role as "ADMIN", pathname))
+    notFound();
+  if (pathname.startsWith(STAFF_ACCESS_HREF) && user.role !== "ADMIN") notFound();
+  const nav = navForViewer(user.role, staff);
+  const sections = nav.map(({ href, label }) => ({ href, label }));
 
   return (
     <div className="flex min-h-full flex-1 flex-col">
@@ -33,7 +40,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             Admin
           </Link>
           <span className="border-border text-muted-foreground rounded-md border px-2 py-0.5 text-xs">
-            {user.role}
+            {staff ? "STAFF" : user.role}
           </span>
           <Link
             href="/"
@@ -48,7 +55,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <AdminNav sections={sections} />
         </aside>
         <main id="main" className="min-w-0 flex-1">
-          {children}
+          <ViewOnlyScope sections={staff ? nav : null}>{children}</ViewOnlyScope>
         </main>
       </div>
     </div>

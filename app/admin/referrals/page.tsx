@@ -13,7 +13,8 @@ import {
 import { requireStaffPage } from "@/server/auth/guards";
 import { toActor } from "@/server/auth/session";
 import { listReferrers } from "@/server/services/referrals";
-import { formatINR } from "@/lib/money";
+import { formatINR as formatAmount } from "@/lib/money";
+import { canSeePaymentDetails } from "@/lib/staff-permissions";
 import {
   PERIOD_LABEL,
   REFERRAL_PERIODS,
@@ -28,6 +29,9 @@ export const metadata: Metadata = { title: "Referrals" };
 
 export default async function AdminReferralsPage({ searchParams }: PageProps<"/admin/referrals">) {
   const user = await requireStaffPage("/admin/referrals");
+  // Amounts paid are payment details: hidden from staff without Payments access (DECISIONS M82).
+  const showPayments = !user.staffPermissions || canSeePaymentDetails(user.staffPermissions);
+  const formatINR = (paise: number) => (showPayments ? formatAmount(paise) : "Hidden");
   const period = referralPeriodFrom((await searchParams).period);
   const rows = await listReferrers(toActor(user), { period });
   return (

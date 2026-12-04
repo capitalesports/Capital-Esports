@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser, toActor } from "@/server/auth/session";
+import { requireSectionReader } from "@/server/auth/guards";
 import { errorResponse } from "@/server/http";
 import { exportSeasonCsv } from "@/server/services/seasons";
 
@@ -7,8 +7,7 @@ import { exportSeasonCsv } from "@/server/services/seasons";
 export async function GET(_request: Request, ctx: RouteContext<"/admin/seasons/[id]/export">) {
   try {
     const { id } = await ctx.params;
-    const user = await getCurrentUser();
-    const { filename, csv } = await exportSeasonCsv(user ? toActor(user) : null, id);
+    const { filename, csv } = await exportSeasonCsv(await requireSectionReader("seasons"), id);
     return new NextResponse(csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",

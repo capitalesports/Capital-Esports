@@ -7,14 +7,14 @@ import { adminRemoveTeamMember, adminTransferCaptain } from "@/server/services/a
 
 export async function adminRemoveTeamMemberAction(input: { teamId: string; userId: string }) {
   return runAction(async () => {
-    await adminRemoveTeamMember(await requireModerator(), input);
+    await adminRemoveTeamMember(await requireModerator("teams"), input);
     revalidatePath(`/admin/teams/${input.teamId}`);
   }, "Member removed");
 }
 
 export async function adminTransferCaptainAction(input: { teamId: string; userId: string }) {
   return runAction(async () => {
-    await adminTransferCaptain(await requireModerator(), input);
+    await adminTransferCaptain(await requireModerator("teams"), input);
     revalidatePath(`/admin/teams/${input.teamId}`);
   }, "Captain transferred");
 }

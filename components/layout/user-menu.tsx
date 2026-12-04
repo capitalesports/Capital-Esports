@@ -34,10 +34,13 @@ export function UserMenu({
   name,
   avatarUrl,
   role,
+  staff = false,
 }: {
   name: string;
   avatarUrl: string | null;
   role: HeaderRole;
+  /** Player account with admin-panel access (DECISIONS M82). */
+  staff?: boolean;
 }) {
   const { open, setOpen, rootProps, buttonProps, panelProps } = useDisclosure();
   const router = useRouter();
@@ -47,7 +50,9 @@ export function UserMenu({
     { href: "/profile", label: "Profile", icon: UserIcon },
     { href: "/teams", label: "Teams", icon: UsersIcon },
     { href: "/refer", label: "Refer friends", icon: GiftIcon },
-    ...(role === "PLAYER" ? [] : [{ href: "/admin", label: "Admin panel", icon: ShieldIcon }]),
+    ...(role === "PLAYER" && !staff
+      ? []
+      : [{ href: "/admin", label: "Admin panel", icon: ShieldIcon }]),
   ];
 
   return (
@@ -60,7 +65,9 @@ export function UserMenu({
         <PlayerAvatar name={name} src={avatarUrl} size={36} />
         <span className="hidden min-w-0 text-left leading-tight sm:block">
           <span className="block max-w-28 truncate text-sm font-semibold">{name}</span>
-          <span className="text-muted-foreground block text-xs">{ROLE_LABEL[role]}</span>
+          <span className="text-muted-foreground block text-xs">
+            {staff && role === "PLAYER" ? "Staff" : ROLE_LABEL[role]}
+          </span>
         </span>
         <ChevronDownIcon
           aria-hidden

@@ -18,7 +18,9 @@ import {
 /** The session user (same checks as getCurrentUser) and their unread count, in one round trip. */
 export const ME_SQL = `SELECT u."id", u."displayName", u."avatarUrl", u."role", u."pushOptIn",
   u."deletedAt", u."bannedAt", u."bannedUntil",
-  (SELECT count(*)::int FROM "Notification" n WHERE n."userId" = u."id" AND n."readAt" IS NULL) AS "unread"
+  (SELECT count(*)::int FROM "Notification" n WHERE n."userId" = u."id" AND n."readAt" IS NULL) AS "unread",
+  EXISTS (SELECT 1 FROM "StaffAccess" s WHERE s."userId" = u."id"
+    AND (s."expiresAt" IS NULL OR s."expiresAt" > now()) AND s."permissions" <> '{}'::jsonb) AS "staff"
 FROM "User" u WHERE u."id" = $1`;
 
 export interface MeRow {
@@ -31,6 +33,8 @@ export interface MeRow {
   bannedAt: Date | string | null;
   bannedUntil: Date | string | null;
   unread: number | string;
+  /** Has (unexpired) staff access (DECISIONS M82). */
+  staff?: boolean;
 }
 
 export const ME_HEADERS = {
@@ -101,6 +105,7 @@ export async function meLane(options: {
       role: row.role,
       unread: Number(row.unread),
       pushOptIn: row.pushOptIn,
+      staff: row.role === "PLAYER" && row.staff === true,
     },
     vapidPublicKey: options.vapidPublicKey,
   };

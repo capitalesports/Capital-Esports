@@ -2,6 +2,11 @@ import "server-only";
 import { db } from "@/server/db";
 import { secureCookies, sessionSecret } from "@/server/env";
 import { isAccountBanned } from "@/lib/bans";
+import {
+  isAccessActive,
+  normalizePermissions,
+  type StaffPermissions,
+} from "@/lib/staff-permissions";
 import type { Actor } from "@/lib/roles";
 import {
   SESSION_COOKIE,
@@ -43,12 +48,36 @@ const sessionUserSelect = {
   emailOptIn: true,
   pushOptIn: true,
   gameProfiles: { select: { id: true, game: true, gameId: true, ign: true, region: true } },
+  staffAccess: { select: { permissions: true, expiresAt: true, lastSeenAt: true } },
 } as const;
 
-export type SessionUser = NonNullable<Awaited<ReturnType<typeof loadUser>>>;
+type LoadedUser = NonNullable<Awaited<ReturnType<typeof loadUser>>>;
+
+export type SessionUser = Omit<LoadedUser, "staffAccess"> & {
+  /**
+   * Admin sections a player account was given (DECISIONS M82), or null: no access, access expired,
+   * or an owner/moderator (whose access comes from the role). Read fresh on every request, so a
+   * removal applies to the next request.
+   */
+  staffPermissions: StaffPermissions | null;
+  /** When the staff member last opened the admin panel (for throttling the update). */
+  staffLastSeenAt: Date | null;
+};
 
 function loadUser(id: string) {
   return db.user.findUnique({ where: { id }, select: sessionUserSelect });
+}
+
+function withStaff(user: LoadedUser, now = new Date()): SessionUser {
+  const { staffAccess, ...rest } = user;
+  const active =
+    rest.role === "PLAYER" && staffAccess && isAccessActive(staffAccess.expiresAt, now);
+  const permissions = active ? normalizePermissions(staffAccess.permissions) : null;
+  return {
+    ...rest,
+    staffPermissions: permissions && Object.keys(permissions).length ? permissions : null,
+    staffLastSeenAt: active ? staffAccess.lastSeenAt : null,
+  };
 }
 
 /**
@@ -62,7 +91,7 @@ export async function userFromSessionToken(
   if (!claims) return null;
   const user = await loadUser(claims.userId);
   if (!user || user.deletedAt || isAccountBanned(user)) return null;
-  return user;
+  return withStaff(user);
 }
 
 export function toActor(user: Pick<SessionUser, "id" | "role">): Actor {

@@ -16,7 +16,7 @@ export async function sendAnnouncementAction(input: {
   audience: string;
 }) {
   return runAction(async () => {
-    const result = await sendAnnouncement(await requireAdmin(), input);
+    const result = await sendAnnouncement(await requireAdmin("announcements"), input);
     revalidatePath("/admin/announcements");
     return result.recipients;
   }, "Announcement sent");
@@ -24,7 +24,7 @@ export async function sendAnnouncementAction(input: {
 
 export async function deleteAnnouncementAction(input: { announcementId: string }) {
   return runAction(async () => {
-    const r = await deleteAnnouncement(await requireAdmin(), input);
+    const r = await deleteAnnouncement(await requireAdmin("announcements"), input);
     revalidatePath("/admin/announcements");
     revalidatePath("/", "layout");
     return r.removed;
@@ -33,7 +33,7 @@ export async function deleteAnnouncementAction(input: { announcementId: string }
 
 export async function clearAllNotificationsAction(input: { confirm: string }) {
   return runAction(async () => {
-    const r = await clearAllNotifications(await requireAdmin(), input);
+    const r = await clearAllNotifications(await requireAdmin("announcements"), input);
     revalidatePath("/admin/announcements");
     revalidatePath("/", "layout");
     return r.removed;

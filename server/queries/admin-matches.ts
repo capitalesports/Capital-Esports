@@ -69,7 +69,7 @@ export async function getMatchForAdmin(actor: Actor | null, id: string) {
       registrations: {
         orderBy: [{ status: "asc" }, { position: "asc" }],
         include: {
-          user: { select: { id: true, displayName: true, phone: true } },
+          user: { select: { id: true, displayName: true } },
           team: { select: { id: true, name: true } },
         },
       },

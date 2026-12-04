@@ -169,6 +169,8 @@ model User {
   referralCreditUses   ReferralCreditUse[]
   manualPayments       ManualPayment[]          @relation("ManualPaymentPayer")
   manualPaymentReviews ManualPayment[]          @relation("ManualPaymentReviewer")
+  staffAccess          StaffAccess?             @relation("StaffAccessUser")
+  staffGrants          StaffAccess[]            @relation("StaffAccessGrantedBy")
 
   @@index([displayName])
   @@index([referredById])
@@ -923,4 +925,22 @@ model ManualPayment {
   @@index([status, submittedAt])
   @@index([transactionId])
   @@index([userId])
+}
+
+/// Admin-panel access for a player account, granted by an owner (role ADMIN), DECISIONS M82.
+/// permissions: { "<section key>": "view" | "edit" } (lib/staff-permissions.ts). Removing access
+/// deletes the row; every grant, change and removal is in AuditLog.
+model StaffAccess {
+  id          String    @id @default(cuid())
+  userId      String    @unique
+  user        User      @relation("StaffAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+  permissions Json
+  /// Access ends at this time (null = until removed).
+  expiresAt   DateTime?
+  grantedById String?
+  grantedBy   User?     @relation("StaffAccessGrantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+  /// Last time this person opened the admin panel (updated at most every few minutes).
+  lastSeenAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }

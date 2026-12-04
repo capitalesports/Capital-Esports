@@ -90,7 +90,12 @@ export function HeaderAccount() {
           ) : null}
         </Link>
       </Button>
-      <UserMenu name={me.displayName ?? "Player"} avatarUrl={me.avatarUrl} role={me.role} />
+      <UserMenu
+        name={me.displayName ?? "Player"}
+        avatarUrl={me.avatarUrl}
+        role={me.role}
+        staff={me.staff}
+      />
       {!me.pushOptIn ? <NotifyPromptLoader vapidPublicKey={vapid} /> : null}
     </>
   );

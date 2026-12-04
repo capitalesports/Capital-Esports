@@ -152,7 +152,9 @@ export default async function AdminMatchesPage({ searchParams }: PageProps<"/adm
                         <StatusPill status={row.status} />
                       </TableCell>
                       <TableCell className="text-right whitespace-nowrap">
-                        {row.entries === null ? "—" : `${row.entries} ${entryCountLabel(t.mode).toLowerCase()}`}
+                        {row.entries === null
+                          ? "—"
+                          : `${row.entries} ${entryCountLabel(t.mode).toLowerCase()}`}
                       </TableCell>
                       <TableCell className="text-right">
                         {formatEntryFee(t.entryFeePaise)}

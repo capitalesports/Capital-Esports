@@ -26,7 +26,7 @@ function refresh(id?: string) {
 
 export async function createTournamentAction(input: Record<string, string>) {
   return runAction(async () => {
-    const t = await createTournament(await requireAdmin(), input);
+    const t = await createTournament(await requireAdmin("tournaments"), input);
     refresh();
     return t.id;
   }, "Tournament created; sign-ups are open");
@@ -44,14 +44,14 @@ export async function updateTournamentAction(input: {
   entryLimit?: string;
 }) {
   return runAction(async () => {
-    await updateTournament(await requireAdmin(), input);
+    await updateTournament(await requireAdmin("tournaments"), input);
     refresh(input.tournamentId);
   }, "Tournament saved");
 }
 
 export async function cancelTournamentAction(input: { tournamentId: string; reason: string }) {
   return runAction(async () => {
-    const r = await cancelTournament(await requireAdmin(), input);
+    const r = await cancelTournament(await requireAdmin("tournaments"), input);
     refresh(input.tournamentId);
     revalidatePath("/scrims");
     return r;
@@ -60,7 +60,7 @@ export async function cancelTournamentAction(input: { tournamentId: string; reas
 
 export async function reopenRegistrationAction(input: { tournamentId: string; closesAt: string }) {
   return runAction(async () => {
-    const r = await reopenRegistration(await requireAdmin(), input);
+    const r = await reopenRegistration(await requireAdmin("tournaments"), input);
     refresh(input.tournamentId);
     return r;
   }, "Registration reopened");
@@ -74,7 +74,7 @@ export async function declareWinnerAction(input: {
   loserRounds?: string;
 }) {
   return runAction(async () => {
-    await declareWinner(await requireAdmin(), input);
+    await declareWinner(await requireAdmin("tournaments"), input);
     refresh(input.tournamentId);
     revalidatePath("/dashboard");
   }, "Winner saved; they move to the next round");
@@ -82,7 +82,7 @@ export async function declareWinnerAction(input: {
 
 export async function deleteTournamentAction(input: { tournamentId: string }) {
   return runAction(async () => {
-    const r = await deleteTournament(await requireAdmin(), input);
+    const r = await deleteTournament(await requireAdmin("tournaments"), input);
     refresh();
     revalidatePath("/scrims");
     return r;
@@ -96,14 +96,14 @@ export async function addLobbyMatchesAction(input: {
   gapMinutes: string;
 }) {
   return runAction(async () => {
-    await addLobbyMatches(await requireAdmin(), input);
+    await addLobbyMatches(await requireAdmin("tournaments"), input);
     refresh(input.tournamentId);
   }, "Lobby matches added");
 }
 
 export async function lockEntriesAction(input: { tournamentId: string }) {
   return runAction(async () => {
-    const r = await lockEntries(await requireAdmin(), input);
+    const r = await lockEntries(await requireAdmin("tournaments"), input);
     refresh(input.tournamentId);
     return r;
   }, "Registration closed; entries split into lobbies");
@@ -114,14 +114,14 @@ export async function generateBracketAction(input: {
   firstRoundStartsAt: string;
 }) {
   return runAction(async () => {
-    await generateBracket(await requireAdmin(), input);
+    await generateBracket(await requireAdmin("tournaments"), input);
     refresh(input.tournamentId);
   }, "Bracket drawn");
 }
 
 export async function publishWinnersAction(input: { tournamentId: string; prizes: string[] }) {
   return runAction(async () => {
-    await publishWinners(await requireAdmin(), input);
+    await publishWinners(await requireAdmin("tournaments"), input);
     refresh(input.tournamentId);
   }, "Winners published to the home carousel");
 }
@@ -133,7 +133,7 @@ export async function setRegistrationWindowAction(input: {
   closesAt: string;
 }) {
   return runAction(async () => {
-    const r = await setRegistrationWindow(await requireAdmin(), input);
+    const r = await setRegistrationWindow(await requireAdmin("tournaments"), input);
     refresh(input.tournamentId);
     return r;
   }, "Registration times saved");

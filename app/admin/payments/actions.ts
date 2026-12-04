@@ -19,7 +19,7 @@ function refresh() {
 
 export async function approveManualPaymentAction(input: { manualPaymentId: string }) {
   return runAction(async () => {
-    await approveManualPayment(await requireAdmin(), input);
+    await approveManualPayment(await requireAdmin("payments"), input);
     refresh();
   }, "Payment approved. The player's slot is confirmed.");
 }
@@ -30,7 +30,7 @@ export async function rejectManualPaymentAction(input: {
   release: boolean;
 }) {
   return runAction(async () => {
-    await rejectManualPayment(await requireAdmin(), input);
+    await rejectManualPayment(await requireAdmin("payments"), input);
     refresh();
   }, "Payment rejected. The player was told why.");
 }
@@ -38,7 +38,7 @@ export async function rejectManualPaymentAction(input: {
 /** Upload (or remove) the UPI QR for a match or a tournament's sign-up (DECISIONS M54). */
 export async function setPaymentQrAction(form: FormData) {
   return runAction(async () => {
-    const actor = await requireAdmin();
+    const actor = await requireAdmin("payments");
     const file = form.get("qr");
     if (file !== null && !(file instanceof File))
       throw new AppError("VALIDATION", "Invalid image.");

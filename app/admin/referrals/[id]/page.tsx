@@ -5,7 +5,8 @@ import { GameBadge } from "@/components/game/game-badge";
 import { requireStaffPage } from "@/server/auth/guards";
 import { toActor } from "@/server/auth/session";
 import { getReferrerDetail } from "@/server/services/referrals";
-import { formatINR } from "@/lib/money";
+import { formatINR as formatAmount } from "@/lib/money";
+import { canSeePaymentDetails } from "@/lib/staff-permissions";
 import { referralPeriodFrom } from "@/lib/referral";
 import { formatDateIST, formatIST } from "@/lib/time";
 
@@ -17,6 +18,9 @@ export default async function AdminReferrerPage({
 }: PageProps<"/admin/referrals/[id]">) {
   const { id } = await params;
   const user = await requireStaffPage(`/admin/referrals/${id}`);
+  // Amounts paid are payment details: hidden from staff without Payments access (DECISIONS M82).
+  const showPayments = !user.staffPermissions || canSeePaymentDetails(user.staffPermissions);
+  const formatINR = (paise: number) => (showPayments ? formatAmount(paise) : "Hidden");
   const period = referralPeriodFrom((await searchParams).period);
   const { referrer, players } = await getReferrerDetail(toActor(user), {
     referrerId: id,

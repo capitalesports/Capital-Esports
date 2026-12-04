@@ -25,7 +25,10 @@ const PRIVATE = { "Cache-Control": "private, no-store, max-age=0" };
  */
 export async function GET() {
   const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ user: null, vapidPublicKey: null } satisfies MeResponse, { headers: PRIVATE });
+  if (!user)
+    return NextResponse.json({ user: null, vapidPublicKey: null } satisfies MeResponse, {
+      headers: PRIVATE,
+    });
   const body: MeResponse = {
     user: {
       id: user.id,
@@ -34,6 +37,7 @@ export async function GET() {
       role: user.role,
       unread: await unreadCount(user.id),
       pushOptIn: user.pushOptIn,
+      staff: !!user.staffPermissions,
     },
     vapidPublicKey: vapidPublicKey(),
   };
@@ -41,7 +45,11 @@ export async function GET() {
   const secret = sessionSecret();
   const claims = await verifySession((await cookies()).get(SESSION_COOKIE)?.value, secret);
   if (claims && shouldRollSession(claims)) {
-    res.cookies.set(SESSION_COOKIE, await signSession(claims.userId, secret), sessionCookieOptions(secureCookies()));
+    res.cookies.set(
+      SESSION_COOKIE,
+      await signSession(claims.userId, secret),
+      sessionCookieOptions(secureCookies()),
+    );
   }
   return res;
 }

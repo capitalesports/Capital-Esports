@@ -26,14 +26,14 @@ export async function saveResultRowsAction(input: {
   }[];
 }) {
   return runAction(async () => {
-    await saveResultRows(await requireModerator(), input);
+    await saveResultRows(await requireModerator("results"), input);
     refresh(input.matchId);
   }, "Results saved");
 }
 
 export async function approveResultsAction(input: { matchId: string }) {
   return runAction(async () => {
-    const summary = await approveResults(await requireModerator(), input);
+    const summary = await approveResults(await requireModerator("results"), input);
     refresh(input.matchId);
     return summary;
   }, "Results approved and points posted");
@@ -41,7 +41,7 @@ export async function approveResultsAction(input: { matchId: string }) {
 
 export async function reopenResultsAction(input: { matchId: string; reason?: string }) {
   return runAction(async () => {
-    await reopenResults(await requireModerator(), input);
+    await reopenResults(await requireModerator("results"), input);
     refresh(input.matchId);
   }, "Results reopened and points reversed");
 }
@@ -49,7 +49,7 @@ export async function reopenResultsAction(input: { matchId: string; reason?: str
 /** Read end-of-match screenshots with AI and return suggestions for the editor (DECISIONS M48). */
 export async function readResultScreenshotsAction(form: FormData) {
   return runAction(async () => {
-    const actor = await requireModerator();
+    const actor = await requireModerator("results");
     const files = form.getAll("screenshots");
     if (files.some((f) => !(f instanceof File)))
       throw new AppError("VALIDATION", "Invalid screenshot.");

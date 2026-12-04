@@ -13,14 +13,14 @@ function refresh() {
 
 export async function approveDeletionRequestAction(input: { requestId: string; note?: string }) {
   return runAction(async () => {
-    await approveDeletionRequest(await requireAdmin(), input);
+    await approveDeletionRequest(await requireAdmin("deletion-requests"), input);
     refresh();
   }, "Account deleted");
 }
 
 export async function rejectDeletionRequestAction(input: { requestId: string; note?: string }) {
   return runAction(async () => {
-    await rejectDeletionRequest(await requireAdmin(), input);
+    await rejectDeletionRequest(await requireAdmin("deletion-requests"), input);
     refresh();
   }, "Request declined; the player was notified");
 }

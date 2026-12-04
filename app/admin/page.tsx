@@ -5,7 +5,7 @@ import { requireStaffPage } from "@/server/auth/guards";
 import { toActor } from "@/server/auth/session";
 import { analyticsSummary } from "@/server/services/analytics";
 import { db } from "@/server/db";
-import { sectionsForRole } from "@/lib/admin-nav";
+import { navForViewer } from "@/lib/admin-nav";
 import { formatINR } from "@/lib/money";
 import { addMinutes, formatIST, startOfIstDay } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -154,7 +154,7 @@ export default async function AdminHomePage() {
     <>
       <PageHeader
         title="Admin"
-        description={`Signed in as ${user.displayName ?? user.email ?? user.phone ?? "admin"} (${user.role.toLowerCase()}).`}
+        description={`Signed in as ${user.displayName ?? user.email ?? user.phone ?? "admin"} (${user.staffPermissions ? "staff" : user.role.toLowerCase()}).`}
       />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {stats.map((s) => (
@@ -227,7 +227,7 @@ export default async function AdminHomePage() {
       ) : null}
       <h2 className="mt-8 mb-2 font-semibold">Sections</h2>
       <ul className="grid gap-2 sm:grid-cols-3">
-        {sectionsForRole(user.role).map((s) => (
+        {navForViewer(user.role, user.staffPermissions).map((s) => (
           <li key={s.href}>
             <Link
               href={s.href}

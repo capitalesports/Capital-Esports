@@ -48,6 +48,7 @@ describe("GET /api/me in the Worker (DECISIONS M79)", () => {
         role: "PLAYER",
         unread: 3,
         pushOptIn: true,
+        staff: false,
       },
       vapidPublicKey: "vapid-pub",
     });

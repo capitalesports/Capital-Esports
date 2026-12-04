@@ -11,7 +11,7 @@ export async function resolveReportAction(input: {
   resolution: string;
 }) {
   return runAction(async () => {
-    await resolveReport(await requireModerator(), input);
+    await resolveReport(await requireModerator("reports"), input);
     revalidatePath("/admin/reports");
   }, "Report closed");
 }

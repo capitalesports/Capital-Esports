@@ -1,3 +1,5 @@
+import { can, STAFF_ACCESS_HREF, STAFF_SECTIONS, type StaffPermissions } from "./staff-permissions";
+
 export type StaffRole = "MODERATOR" | "ADMIN";
 
 export interface AdminSection {
@@ -43,4 +45,32 @@ export function sectionForPath(pathname: string): AdminSection | null {
 export function canAccessAdminPath(role: StaffRole, pathname: string): boolean {
   const section = sectionForPath(pathname);
   return section ? section.roles.includes(role) : true;
+}
+
+/**
+ * Sidebar entries for whoever is viewing (DECISIONS M82): owners get every section plus Staff
+ * access, moderators their fixed sections, staff members the sections granted to them (with
+ * whether they may edit there).
+ */
+export function navForViewer(
+  role: "PLAYER" | StaffRole,
+  staff: StaffPermissions | null,
+): { href: string; label: string; edit: boolean }[] {
+  if (role === "ADMIN" && !staff) {
+    return [
+      ...sectionsForRole("ADMIN").map(({ href, label }) => ({ href, label, edit: true })),
+      { href: STAFF_ACCESS_HREF, label: "Staff access", edit: true },
+    ];
+  }
+  if (staff) {
+    return STAFF_SECTIONS.filter((s) => can(staff, s.key, "view")).map((s) => ({
+      href: s.href,
+      label: s.label,
+      edit: can(staff, s.key, "edit"),
+    }));
+  }
+  if (role === "MODERATOR") {
+    return sectionsForRole("MODERATOR").map(({ href, label }) => ({ href, label, edit: true }));
+  }
+  return [];
 }

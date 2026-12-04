@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/server/auth/guards";
+import { requireSectionReader } from "@/server/auth/guards";
 import { errorResponse } from "@/server/http";
 import { exportAuditCsv } from "@/server/services/audit-export";
 
 /** CSV download of the audit log for the filter in the query string (admins only). */
 export async function GET(request: Request) {
   try {
-    const actor = await requireAdmin();
+    const actor = await requireSectionReader("audit");
     const sp = new URL(request.url).searchParams;
     const str = (k: string) => sp.get(k)?.trim() || undefined;
     const { filename, csv, truncated } = await exportAuditCsv(actor, {

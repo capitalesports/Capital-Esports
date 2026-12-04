@@ -37,6 +37,7 @@ import { playerIdLabel } from "@/lib/player-label";
 import { isCloneable, isEditable } from "@/lib/match-state";
 import { formatEntryFee, formatINR } from "@/lib/money";
 import { formatIST } from "@/lib/time";
+import { canSeePaymentDetails } from "@/lib/staff-permissions";
 
 export const metadata: Metadata = { title: "Match" };
 
@@ -71,6 +72,8 @@ export default async function AdminMatchPage({ params }: PageProps<"/admin/match
   const user = await requireStaffPage(`/admin/matches/${id}`);
   const match = await getMatchForAdmin(toActor(user), id).catch(() => null);
   if (!match) notFound();
+  // Staff without Payments access don't see payment details (DECISIONS M82).
+  const showPayments = !user.staffPermissions || canSeePaymentDetails(user.staffPermissions);
   const [regs, group] = await Promise.all([
     listMatchRegistrations(toActor(user), id),
     getLobbyGroup(match, null),
@@ -326,9 +329,11 @@ export default async function AdminMatchPage({ params }: PageProps<"/admin/match
                   </TableCell>
                   <TableCell>{lower(r.status)}</TableCell>
                   <TableCell className="text-xs whitespace-nowrap">
-                    {r.payment
-                      ? `${lower(r.payment.status)} · ${formatINR(r.payment.amountPaise)}`
-                      : "—"}
+                    {!showPayments
+                      ? "Hidden"
+                      : r.payment
+                        ? `${lower(r.payment.status)} · ${formatINR(r.payment.amountPaise)}`
+                        : "—"}
                   </TableCell>
                   <TableCell className="whitespace-nowrap">{formatIST(r.createdAt)}</TableCell>
                   <TableCell>

@@ -7,6 +7,8 @@ export interface MeResponse {
     role: "PLAYER" | "MODERATOR" | "ADMIN";
     unread: number;
     pushOptIn: boolean;
+    /** A player account the owner gave admin-panel access (DECISIONS M82). */
+    staff: boolean;
   } | null;
   vapidPublicKey: string | null;
 }

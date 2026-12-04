@@ -20,7 +20,7 @@ function refresh() {
 
 export async function saveContentAction(input: { key: string; body: string }) {
   return runAction(async () => {
-    await saveContent(await requireAdmin(), input);
+    await saveContent(await requireAdmin("content"), input);
     refresh();
   }, "Content saved");
 }
@@ -36,14 +36,14 @@ export async function saveHomeSettingsAction(input: {
   taglineValorant: string;
 }) {
   return runAction(async () => {
-    await saveHomeSettings(await requireAdmin(), input);
+    await saveHomeSettings(await requireAdmin("content"), input);
     refresh();
   }, "Home page saved");
 }
 
 export async function saveSocialLinksAction(input: Record<string, string>) {
   return runAction(async () => {
-    await saveSocialLinks(await requireAdmin(), input);
+    await saveSocialLinks(await requireAdmin("content"), input);
     refresh();
   }, "Social links saved");
 }
@@ -57,14 +57,14 @@ export async function saveSponsorAction(input: {
   active: boolean;
 }) {
   return runAction(async () => {
-    await saveSponsor(await requireAdmin(), input);
+    await saveSponsor(await requireAdmin("content"), input);
     refresh();
   }, "Sponsor saved");
 }
 
 export async function deleteSponsorAction(input: { id: string }) {
   return runAction(async () => {
-    await deleteSponsor(await requireAdmin(), input);
+    await deleteSponsor(await requireAdmin("content"), input);
     refresh();
   }, "Sponsor deleted");
 }
@@ -80,21 +80,21 @@ export async function saveCarouselItemAction(input: {
   active: boolean;
 }) {
   return runAction(async () => {
-    await saveCarouselItem(await requireAdmin(), input);
+    await saveCarouselItem(await requireAdmin("content"), input);
     refresh();
   }, "Carousel item saved");
 }
 
 export async function deleteCarouselItemAction(input: { id: string }) {
   return runAction(async () => {
-    await deleteCarouselItem(await requireAdmin(), input);
+    await deleteCarouselItem(await requireAdmin("content"), input);
     refresh();
   }, "Carousel item deleted");
 }
 
 export async function markContactHandledAction(input: { id: string }) {
   return runAction(async () => {
-    await markContactHandled(await requireAdmin(), input);
+    await markContactHandled(await requireAdmin("content"), input);
     revalidatePath("/admin/content");
   }, "Marked as handled");
 }

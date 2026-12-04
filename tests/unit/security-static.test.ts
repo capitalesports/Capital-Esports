@@ -38,7 +38,10 @@ describe("every server action checks the caller", () => {
     for (const fn of exportedFunctions(readFileSync(file, "utf8"))) {
       it(`${rel(file)} › ${fn.name}`, () => {
         if (PUBLIC_ACTIONS[fn.name]) return;
-        expect(fn.body).toMatch(/await require(User|Moderator|Admin)\(\)/);
+        // Admin actions name their section (staff access, DECISIONS M82); owner-only ones use requireOwner.
+        expect(fn.body).toMatch(
+          /await (require(User|Moderator|Admin)\(("[a-z-]+")?\)|requireOwner\(\)|usersWriter\()/,
+        );
       });
     }
   }
@@ -52,7 +55,7 @@ describe("every service mutation asserts the actor and validates input", () => {
       if (!/^\w+\(actor: Actor \| null/.test(fn.body)) continue;
       checked.push(fn.name);
       it(`${rel(file)} › ${fn.name}`, () => {
-        expect(fn.body).toMatch(/assert(User|Moderator|Admin)\(actor\)/);
+        expect(fn.body).toMatch(/assert(User|Moderator|Admin|Owner)\(actor\)/);
         // Functions that take input must parse it with Zod.
         if (/input: unknown/.test(fn.body.slice(0, 200))) expect(fn.body).toMatch(/parseInput\(/);
       });
