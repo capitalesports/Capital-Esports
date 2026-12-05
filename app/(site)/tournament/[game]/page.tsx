@@ -39,6 +39,7 @@ import { gameFromSlug, GAME_CONFIG } from "@/lib/games";
 import { sortByModeOrder, tournamentFormatLabel } from "@/lib/home";
 import { formatEntryFee, formatINR } from "@/lib/money";
 import { slotUnit } from "@/lib/match-modes";
+import { rosterRule, substitutesAllowed } from "@/lib/substitutes";
 import { requireGameSlug } from "@/lib/params";
 import { formatDateIST, formatIST } from "@/lib/time";
 import { entryCountLabel, pickTournament } from "@/lib/tournament";
@@ -179,6 +180,12 @@ export default async function GameTournamentPage({
               {t.format === "BRACKET"
                 ? `${tournamentFormatLabel(game, t.mode)} · single elimination`
                 : `Lobby points · ${tournamentFormatLabel(game, t.mode)}`}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground text-xs">Team</dt>
+            <dd className="font-heading text-lg">
+              {rosterRule(game, t.mode, substitutesAllowed(t.mode, t.substitutesAllowed))}
             </dd>
           </div>
           <div>

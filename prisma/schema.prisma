@@ -366,6 +366,9 @@ model RegistrationMember {
   ign            String?
   status         RosterStatus @default(INVITED)
   respondedAt    DateTime?
+  /// Substitute (DECISIONS M84): on the roster, gets the room and notifications, but doesn't play,
+  /// count toward the team size or get points in this match unless an admin swaps them in.
+  isSub          Boolean      @default(false)
 
   registration Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
   match        Match        @relation(fields: [matchId], references: [id], onDelete: Cascade)
@@ -470,6 +473,8 @@ model Tournament {
   /// Cancelled by an admin (every open match cancelled and refunded).
   cancelledAt        DateTime?
   cancelReason       String?
+  /// Substitutes a team may add (0-2, DECISIONS M84); null = the mode's default (1 for teams, 0 solo).
+  substitutesAllowed Int?
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
 

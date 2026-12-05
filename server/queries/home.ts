@@ -132,7 +132,10 @@ export async function getLeaderboardPreview(): Promise<Record<Game, PreviewRow[]
       const season = await getActiveSeason(game);
       if (!season) return [game, []] as const;
       const board = await getStandingsPage(season.id, game, 1, PREVIEW_ROWS);
-      const records = await tournamentRecords(season.id, board.rows.map((r) => r.userId));
+      const records = await tournamentRecords(
+        season.id,
+        board.rows.map((r) => r.userId),
+      );
       const rows: PreviewRow[] = board.rows.map((r) => ({
         ...r,
         tournaments: records.get(r.userId)?.played ?? 0,

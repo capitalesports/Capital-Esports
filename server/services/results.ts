@@ -52,12 +52,19 @@ async function lockResultsMatch(tx: Tx, matchId: string) {
  * Players who get points / strikes for a registration: the registrant plus the confirmed roster's
  * players who have an account (a captain-entered roster player without one has no points to get).
  */
+/**
+ * The players who played under a registration in this match and get its points: the registrant
+ * and the confirmed roster, minus substitutes (DECISIONS M84) — the roster of each game records
+ * who played it, so a captain an admin swapped out for a game isn't counted either.
+ */
 async function playersFor(tx: Tx, reg: { id: string; userId: string }) {
   const roster = await tx.registrationMember.findMany({
     where: { registrationId: reg.id, status: "CONFIRMED" },
-    select: { userId: true },
+    select: { userId: true, isSub: true },
   });
-  return [...new Set([reg.userId, ...roster.flatMap((r) => (r.userId ? [r.userId] : []))])];
+  const benched = roster.some((r) => r.isSub && r.userId === reg.userId);
+  const playing = roster.filter((r) => !r.isSub).flatMap((r) => (r.userId ? [r.userId] : []));
+  return [...new Set([...(benched ? [] : [reg.userId]), ...playing])];
 }
 
 const optionalUrl = z

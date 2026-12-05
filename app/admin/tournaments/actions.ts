@@ -1,5 +1,6 @@
 "use server";
 
+import { adminSetSubstitutes, adminSwapSubstitute } from "@/server/services/admin-substitutes";
 import { revalidatePath } from "next/cache";
 import { runAction } from "@/server/action";
 import { requireAdmin } from "@/server/auth/guards";
@@ -42,6 +43,7 @@ export async function updateTournamentAction(input: {
   mode?: string;
   entryFee?: string;
   entryLimit?: string;
+  substitutesAllowed?: string;
 }) {
   return runAction(async () => {
     await updateTournament(await requireAdmin("tournaments"), input);
@@ -137,4 +139,31 @@ export async function setRegistrationWindowAction(input: {
     refresh(input.tournamentId);
     return r;
   }, "Registration times saved");
+}
+
+/** Admin: a team's substitutes, also after registration closed (DECISIONS M84). */
+export async function adminSetSubstitutesAction(input: {
+  registrationId: string;
+  substitutes: { gameId: string; ign?: string }[];
+}) {
+  return runAction(async () => {
+    const r = await adminSetSubstitutes(await requireAdmin("tournaments"), input);
+    revalidatePath("/admin/tournaments", "layout");
+    revalidatePath("/admin/matches", "layout");
+    return r;
+  }, "Substitutes saved");
+}
+
+/** Admin: swap a main player with a substitute between games (DECISIONS M84). */
+export async function adminSwapSubstituteAction(input: {
+  registrationId: string;
+  mainMemberId: string;
+  subMemberId: string;
+}) {
+  return runAction(async () => {
+    const r = await adminSwapSubstitute(await requireAdmin("tournaments"), input);
+    revalidatePath("/admin/tournaments", "layout");
+    revalidatePath("/admin/matches", "layout");
+    return r;
+  }, "Players swapped");
 }

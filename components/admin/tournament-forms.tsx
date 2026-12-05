@@ -29,6 +29,7 @@ import {
   slotUnit,
   type MatchMode,
 } from "@/lib/match-modes";
+import { defaultSubstitutes, substituteLimit } from "@/lib/substitutes";
 
 /**
  * Optional cap on sign-ups (DECISIONS M69): "Team limit", or "Player limit" in solo modes. Empty =
@@ -74,6 +75,57 @@ function EntryLimitField({
   );
 }
 
+/**
+ * Substitutes per team (DECISIONS M84): 0, 1 or 2 in team modes (default 1); none when players
+ * register alone. "" = the mode's default.
+ */
+function SubstitutesField({
+  id,
+  mode,
+  value,
+  onChange,
+  errors,
+}: {
+  id: string;
+  mode: MatchMode;
+  value: string;
+  onChange: (v: string) => void;
+  errors?: string[];
+}) {
+  const limit = substituteLimit(mode);
+  const shown = limit === 0 ? "0" : value === "" ? String(defaultSubstitutes(mode)) : value;
+  return (
+    <FormField
+      id={id}
+      label="Substitutes allowed"
+      help={
+        limit
+          ? "Per team, on top of the players. Subs get the room ID; you can swap one in between games."
+          : "Players register alone in this mode: no substitutes."
+      }
+      errors={errors}
+    >
+      <NativeSelect
+        id={id}
+        value={shown}
+        disabled={limit === 0}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {Array.from({ length: limit + 1 }, (_, n) => (
+          <option key={n} value={String(n)}>
+            {n}
+          </option>
+        ))}
+      </NativeSelect>
+    </FormField>
+  );
+}
+
+/** What the server takes: nothing in modes without substitutes (the default, 0, applies). */
+function substitutesValue(mode: MatchMode, value: string): string {
+  return substituteLimit(mode) === 0 ? "" : value;
+}
+
 function Box({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section aria-label={title} className="card-ds space-y-3 p-4">
@@ -103,6 +155,7 @@ export function CreateTournamentForm({ paymentsEnabled }: { paymentsEnabled: boo
     prizePool: "0",
     entryFee: "0",
     entryLimit: "",
+    substitutesAllowed: "",
     rulesMarkdown: "",
     streamUrl: "",
   });
@@ -120,7 +173,10 @@ export function CreateTournamentForm({ paymentsEnabled }: { paymentsEnabled: boo
       className="grid max-w-3xl gap-3 sm:grid-cols-2"
       onSubmit={async (e) => {
         e.preventDefault();
-        const r = await run(v);
+        const r = await run({
+          ...v,
+          substitutesAllowed: substitutesValue(v.mode, v.substitutesAllowed),
+        });
         if (r.ok) router.push(`/admin/tournaments/${r.data}`);
       }}
     >
@@ -234,6 +290,13 @@ export function CreateTournamentForm({ paymentsEnabled }: { paymentsEnabled: boo
           onChange={(e) => set("entryFee", e.target.value)}
         />
       </FormField>
+      <SubstitutesField
+        id="t-subs"
+        mode={v.mode}
+        value={v.substitutesAllowed}
+        onChange={(val) => set("substitutesAllowed", val)}
+        errors={fieldErrors.substitutesAllowed}
+      />
       <EntryLimitField
         id="t-limit"
         game={v.game}
@@ -374,6 +437,8 @@ export function EditTournamentForm({
     mode: MatchMode;
     /** "" = no limit */
     entryLimit: string;
+    /** Current setting, as a number string (DECISIONS M84). */
+    substitutesAllowed: string;
   };
   /** Present only while start, mode and entry fee may still change. */
   structure?: TournamentStructure;
@@ -397,6 +462,8 @@ export function EditTournamentForm({
             rulesMarkdown: v.rulesMarkdown,
             streamUrl: v.streamUrl || undefined,
             entryLimit: v.entryLimit,
+            substitutesAllowed:
+              substitutesValue(s?.mode ?? v.mode, v.substitutesAllowed) || undefined,
             ...(s
               ? startOnly
                 ? { startsAt: s.startsAt }
@@ -428,6 +495,13 @@ export function EditTournamentForm({
             onChange={(e) => setV({ ...v, prizePool: e.target.value })}
           />
         </FormField>
+        <SubstitutesField
+          id="e-subs"
+          mode={s?.mode ?? v.mode}
+          value={v.substitutesAllowed}
+          onChange={(val) => setV({ ...v, substitutesAllowed: val })}
+          errors={fieldErrors.substitutesAllowed}
+        />
         <EntryLimitField
           id="e-limit"
           game={s?.game ?? v.game}

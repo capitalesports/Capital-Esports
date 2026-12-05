@@ -10,7 +10,7 @@ import { isEditable, type MatchStatus } from "@/lib/match-state";
 import { assertCanManageMatch, assertModerator, type Actor } from "@/lib/roles";
 import { notify, type NotificationEvent } from "./notify";
 import { enterPendingPayment, executeRefunds, markRefund } from "./payments";
-import { lockMatch, promoteWaitlist, SLOT_HOLDING } from "./registration";
+import { lockMatch, promoteWaitlist, SLOT_HOLDING, substitutesFor } from "./registration";
 
 /** Registrations that still take part (or wait) in a match. */
 export const ACTIVE_REGISTRATION: RegistrationStatus[] = [
@@ -83,9 +83,19 @@ export async function listMatchRegistrations(actor: Actor | null, matchId: strin
   assertModerator(actor);
   const match = await db.match.findUnique({
     where: { id: matchId },
-    select: { id: true, game: true, status: true, maxSlots: true },
+    select: {
+      id: true,
+      game: true,
+      mode: true,
+      status: true,
+      maxSlots: true,
+      isEntryList: true,
+      tournamentId: true,
+    },
   });
   if (!match) throw new AppError("NOT_FOUND", "Match not found.");
+  // A tournament team's substitutes are managed on its sign-up list (DECISIONS M84).
+  const substitutes = match.isEntryList ? await substitutesFor(db, match) : 0;
   const profile = { where: { game: match.game }, select: { gameId: true, ign: true } };
   const [regs, payments] = await Promise.all([
     db.registration.findMany({
@@ -115,6 +125,7 @@ export async function listMatchRegistrations(actor: Actor | null, matchId: strin
   const slotsTaken = regs.filter((r) => SLOT_HOLDING.includes(r.status)).length;
   return {
     match,
+    substitutes,
     freeSlots: Math.max(0, match.maxSlots - slotsTaken),
     rows: regs.map((r) => {
       const payment = r.paymentId ? paymentById.get(r.paymentId) : undefined;
@@ -139,9 +150,10 @@ export async function listMatchRegistrations(actor: Actor | null, matchId: strin
                     status: m.status,
                   }),
               // The registering captain is the team's IGL (team leader).
-              igl: r.members.length > 1 && m.userId === r.userId,
+              igl: r.members.length > 1 && m.userId === r.userId && !m.isSub,
+              sub: m.isSub,
             }))
-          : [{ memberId: null, ...player(r.user, "CONFIRMED"), igl: false }],
+          : [{ memberId: null, ...player(r.user, "CONFIRMED"), igl: false, sub: false }],
         payment: payment ? { status: payment.status, amountPaise: payment.amountPaise } : null,
         createdAt: r.createdAt,
       };

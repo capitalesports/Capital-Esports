@@ -63,6 +63,7 @@ Next.js 16 specifics that differ from older versions: `middleware.ts` is now **`
 - Migrations: `prisma migrate dev` refuses to run non-interactively when it wants to confirm a warning. Then generate SQL with `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script > prisma/migrations/<UTC timestamp>_<name>/migration.sql` and apply it with `npx prisma migrate deploy`.
 - `loading.tsx` commits a 200 status before the page runs, so `notFound()` inside that page becomes a soft 404. Only add skeletons to pages that cannot 404 (scope them with a route group, e.g. `leaderboard/[game]/(current)/`); validate URL slugs in `proxy.ts`.
 - Tournament sign-ups are `Match` rows with `isEntryList = true`; exclude them from anything that lists playable matches.
+- **Substitutes (DECISIONS M84)**: roster rows with `isSub`. Anything that counts or pays the players who played (team size, points, lineups) must skip substitutes (`playingMembers`, `playersFor`); anything that informs the team (notifications, room access) includes them. Substitute rules live in `validateSubstitutes` (server) and `lib/substitutes.ts` (pure, client-safe).
 - Long file contents: write them with the Write tool, not shell heredocs (the shell wrapper mis-parses some quotes).
 
 ## Commands

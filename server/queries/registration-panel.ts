@@ -15,6 +15,7 @@ import { db } from "@/server/db";
 import { referralRewardsFor } from "@/server/services/referrals";
 import { FREE_SLOT_MAX_FEE_PAISE } from "@/lib/referral";
 import { getMyTeamsForGame, getViewerEntry, waitlistRank, type PublicMatch } from "./matches";
+import { substitutesEditableByCaptain, substitutesFor } from "@/server/services/registration";
 
 async function pendingPayment(
   registrationId: string,
@@ -65,6 +66,29 @@ export function checkoutMode(): "sandbox" | "production" | "razorpay" | "stub" {
   return process.env.CASHFREE_ENV === "production" ? "production" : "sandbox";
 }
 
+/**
+ * The captain's substitutes box (DECISIONS M84): how many the tournament allows, the current ones
+ * and whether the captain may still change them (until registration closes). Null: none allowed.
+ */
+async function captainSubstitutes(
+  match: PublicMatch,
+  registration: { members: { isSub: boolean; gameId: string | null; ign: string | null }[] },
+  now: Date,
+) {
+  if (!isTeamMode(match.mode)) return null;
+  const allowed = await substitutesFor(db, match);
+  const current = registration.members
+    .filter((m) => m.isSub)
+    .map((m) => ({ gameId: m.gameId ?? "", ign: m.ign ?? "" }));
+  if (!allowed && !current.length) return null;
+  return {
+    game: match.game,
+    allowed,
+    current,
+    editable: substitutesEditableByCaptain(match, now),
+  };
+}
+
 /** Work out what the registration box on a match page should show for this viewer. */
 export async function buildPanelState(
   match: PublicMatch,
@@ -89,9 +113,11 @@ export async function buildPanelState(
       roster: registration.members.map((m) => ({
         name: m.ign ?? m.user?.displayName ?? "Player",
         // The registering captain is the team's IGL.
-        igl: m.userId === registration.userId,
+        igl: m.userId === registration.userId && !m.isSub,
         status: m.status,
+        sub: m.isSub,
       })),
+      substitutes: await captainSubstitutes(match, registration, now),
       payment: await pendingPayment(
         registration.id,
         registration.status,
@@ -150,6 +176,7 @@ export async function buildPanelState(
     kind: "TEAM",
     mode: match.mode,
     size: playersPerSlot(match.game, match.mode),
+    substitutes: await substitutesFor(db, match),
     willWaitlist,
     playingAs,
     createTeamHref: "/teams",

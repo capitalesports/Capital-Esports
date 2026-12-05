@@ -25,6 +25,7 @@ import {
   registrationBlock,
 } from "@/lib/registration-rules";
 import { assertUser, type Actor } from "@/lib/roles";
+import { MAX_SUBSTITUTES, substitutesAllowed } from "@/lib/substitutes";
 import { gameProfileRecord, gameProfileSchema } from "@/lib/validators";
 import { notify, type NotificationEvent } from "./notify";
 import { trackOnce } from "./analytics";
@@ -151,7 +152,145 @@ const registerSchema = z.object({
     .array(z.object({ gameId: z.string().max(40), ign: z.string().max(40).optional() }))
     .max(10)
     .optional(),
+  /** Optional substitutes (DECISIONS M84), entered like the players. */
+  substitutes: z
+    .array(z.object({ gameId: z.string().max(40), ign: z.string().max(40).optional() }))
+    .max(MAX_SUBSTITUTES)
+    .optional(),
 });
+
+/** How many substitutes a team may add in this match: its tournament's setting, none for scrims. */
+export async function substitutesFor(
+  tx: Tx,
+  match: Pick<LockedMatch, "tournamentId" | "mode">,
+): Promise<number> {
+  if (!match.tournamentId) return 0;
+  const t = await tx.tournament.findUnique({
+    where: { id: match.tournamentId },
+    select: { substitutesAllowed: true, mode: true },
+  });
+  return t ? substitutesAllowed(t.mode, t.substitutesAllowed) : 0;
+}
+
+/**
+ * Validate substitutes like roster players (format per game, bans, duplicates), plus: each one
+ * must be a site account with that game ID and in-game name (they get the room and
+ * notifications), not a main player of this team, and not already in another team of this match
+ * (by account or by game ID). `mains` are the team's playing roster.
+ */
+export async function validateSubstitutes(
+  tx: Tx,
+  match: Pick<LockedMatch, "id" | "game" | "mode" | "tournamentId">,
+  mains: { gameId: string | null; userId: string | null }[],
+  subs: { gameId: string; ign?: string }[],
+  now: Date,
+): Promise<RosterPlayer[]> {
+  if (!subs.length) return [];
+  const allowed = await substitutesFor(tx, match);
+  if (subs.length > allowed) {
+    const message =
+      allowed === 0
+        ? "This tournament doesn't take substitutes."
+        : `This tournament allows ${allowed} substitute${allowed === 1 ? "" : "s"}.`;
+    throw new AppError("VALIDATION", message, { substitutes: [message] });
+  }
+  const label = GAME_CONFIG[match.game].idLabel;
+  const fieldErrors: Record<string, string[]> = {};
+  const parsed: RosterPlayer[] = [];
+  for (const [i, s] of subs.entries()) {
+    const r = gameProfileSchema.safeParse({
+      game: match.game,
+      gameId: s.gameId,
+      ign: s.ign,
+      region: "AP",
+    });
+    if (!r.success) {
+      fieldErrors[`substitutes.${i}`] = [r.error.issues[0]?.message ?? "Check this ID and name"];
+      continue;
+    }
+    const record = gameProfileRecord(r.data);
+    parsed.push({ gameId: record.gameId, ign: record.ign ?? record.gameId, userId: null });
+  }
+  if (Object.keys(fieldErrors).length) {
+    throw new AppError("VALIDATION", "Check the substitute's details.", fieldErrors);
+  }
+  const mainIds = mains.flatMap((m) => (m.gameId ? [m.gameId] : []));
+  const ids = parsed.map((p) => p.gameId);
+  const all = [...mainIds, ...ids];
+  const dupe = ids.find((id) => all.indexOf(id) !== all.lastIndexOf(id));
+  if (dupe) {
+    throw new AppError("VALIDATION", `The same ${label} is entered twice (${dupe}).`, {
+      substitutes: [`${label} ${dupe} is already on this team`],
+    });
+  }
+  const bans = await tx.ban.findMany({
+    where: { game: match.game, gameId: { in: ids } },
+    select: { gameId: true, expiresAt: true, liftedAt: true },
+  });
+  const banned = bans.find((b) => isBanRecordActive(b, now));
+  if (banned) throw new AppError("FORBIDDEN", `${label} ${banned.gameId} is banned.`);
+
+  const profiles = await tx.gameProfile.findMany({
+    where: { game: match.game, gameId: { in: ids } },
+    select: {
+      gameId: true,
+      ign: true,
+      userId: true,
+      user: {
+        select: {
+          bannedAt: true,
+          bannedUntil: true,
+          registrationBlockedUntil: true,
+          deletedAt: true,
+        },
+      },
+    },
+  });
+  for (const [i, p] of parsed.entries()) {
+    const owner = profiles.find((g) => g.gameId === p.gameId);
+    const sameName = !!owner?.ign && owner.ign.trim().toLowerCase() === p.ign.trim().toLowerCase();
+    if (!owner || owner.user.deletedAt || !sameName) {
+      fieldErrors[`substitutes.${i}`] = [
+        `No account has this ${label}${match.game === "VALORANT" ? "" : " and in-game name"}: the substitute signs up on the site and adds it to their profile first.`,
+      ];
+      continue;
+    }
+    if (isRegistrationBlocked(owner.user, now)) {
+      throw new AppError("FORBIDDEN", `${p.ign} is blocked from registering right now.`);
+    }
+    p.userId = owner.userId;
+  }
+  if (Object.keys(fieldErrors).length) {
+    throw new AppError("VALIDATION", "Each substitute needs an account.", fieldErrors);
+  }
+  const subUsers = parsed.map((p) => p.userId!);
+  if (subUsers.some((u, i) => subUsers.indexOf(u) !== i)) {
+    throw new AppError("VALIDATION", "The same player is entered twice as a substitute.");
+  }
+  const mainUsers = new Set(mains.flatMap((m) => (m.userId ? [m.userId] : [])));
+  const both = parsed.find((p) => mainUsers.has(p.userId!));
+  if (both) {
+    throw new AppError("VALIDATION", `${both.ign} is already a main player of this team.`);
+  }
+  // One team per player per tournament (the sign-up list is one match): by account and by ID.
+  const [clashUsers, clashIds] = await Promise.all([
+    alreadyInMatch(tx, match.id, subUsers),
+    tx.registrationMember.findMany({
+      where: { matchId: match.id, gameId: { in: ids }, registration: { status: { in: ACTIVE } } },
+      select: { gameId: true },
+    }),
+  ]);
+  const taken = parsed.filter(
+    (p) => clashUsers.has(p.userId!) || clashIds.some((c) => c.gameId === p.gameId),
+  );
+  if (taken.length) {
+    throw new AppError(
+      "CONFLICT",
+      `Already in a team for this tournament: ${taken.map((p) => p.ign).join(", ")}.`,
+    );
+  }
+  return parsed;
+}
 
 export interface RosterPlayer {
   gameId: string;
@@ -286,7 +425,10 @@ export async function registerForMatch(
   now = new Date(),
 ): Promise<RegisterResult> {
   const me = assertUser(actor);
-  const { matchId, teamId, memberIds, teamName, players } = parseInput(registerSchema, input);
+  const { matchId, teamId, memberIds, teamName, players, substitutes } = parseInput(
+    registerSchema,
+    input,
+  );
   await enforceRateLimit(
     `register:${me.id}`,
     REGISTER_LIMIT.limit,
@@ -332,6 +474,10 @@ export async function registerForMatch(
     });
     const position = await nextPosition(tx, matchId);
 
+    if (!isTeamMode(match.mode) && substitutes?.length) {
+      const message = "Players register alone in this mode: no substitutes.";
+      throw new AppError("VALIDATION", message, { substitutes: [message] });
+    }
     if (!isTeamMode(match.mode)) {
       const placed = placementFor(await slotsTaken(tx, matchId), capacityOf(match));
       const paid = match.entryFeePaise > 0;
@@ -351,6 +497,7 @@ export async function registerForMatch(
     if (players) {
       const captainProfile = user.gameProfiles.find((p) => p.game === match.game)!;
       const roster = await buildRoster(tx, match, me.id, captainProfile, players, now);
+      const subs = await validateSubstitutes(tx, match, roster, substitutes ?? [], now);
       const placed = placementFor(await slotsTaken(tx, matchId), capacityOf(match));
       const status: RegistrationStatus =
         placed === "CONFIRMED" && match.entryFeePaise > 0 ? "PENDING_PAYMENT" : placed;
@@ -370,19 +517,24 @@ export async function registerForMatch(
         ? await tx.registration.update({ where: { id: existing.id }, data })
         : await tx.registration.create({ data: { ...data, matchId, userId: me.id } });
       await tx.registrationMember.createMany({
-        data: roster.map((p) => ({
+        data: [
+          ...roster.map((p) => ({ ...p, isSub: false })),
+          ...subs.map((p) => ({ ...p, isSub: true })),
+        ].map((p) => ({
           registrationId: reg.id,
           matchId,
           userId: p.userId,
           gameId: p.gameId,
           ign: p.ign,
+          isSub: p.isSub,
           status: "CONFIRMED" as const,
           respondedAt: now,
         })),
       });
       if (status === "PENDING_PAYMENT") await enterPendingPayment(tx, reg, match, now);
       if (status === "CONFIRMED") {
-        const linked = roster.flatMap((p) => (p.userId ? [p.userId] : []));
+        // Substitutes are told too: they get the room like everyone on the roster (M84).
+        const linked = [...roster, ...subs].flatMap((p) => (p.userId ? [p.userId] : []));
         events.push({
           type: "REGISTRATION_CONFIRMED",
           userIds: [...new Set([me.id, ...linked])],
@@ -392,6 +544,10 @@ export async function registerForMatch(
       return { registrationId: reg.id, status };
     }
 
+    if (substitutes?.length) {
+      const message = "Add substitutes after registering: open your registration and edit them.";
+      throw new AppError("VALIDATION", message, { substitutes: [message] });
+    }
     const roster = await validateRoster(tx, match, me.id, teamId, memberIds ?? [], now);
     const data = { status: "PENDING" as const, position, teamId: teamId!, cancelledAt: null };
     const reg = existing
@@ -676,4 +832,90 @@ export async function isConfirmedPlayer(matchId: string, userId: string): Promis
     select: { id: true },
   });
   return !!roster;
+}
+
+const substitutesSchema = z.object({
+  matchId: z.string().min(1),
+  substitutes: z
+    .array(z.object({ gameId: z.string().max(40), ign: z.string().max(40).optional() }))
+    .max(MAX_SUBSTITUTES),
+});
+
+/** Registration still takes changes (open, or not yet open): after that only an admin edits. */
+export function substitutesEditableByCaptain(
+  match: { status: string; registrationClosesAt: Date | null },
+  now = new Date(),
+): boolean {
+  if (match.status !== "UPCOMING" && match.status !== "REGISTRATION_OPEN") return false;
+  return !match.registrationClosesAt || now < match.registrationClosesAt;
+}
+
+/**
+ * The captain sets the team's substitutes (DECISIONS M84): replaces them all with `substitutes`
+ * (empty = remove them). Captain only, until registration closes; every rule as at registration.
+ */
+export async function setSubstitutes(actor: Actor | null, input: unknown, now = new Date()) {
+  const me = assertUser(actor);
+  const { matchId, substitutes } = parseInput(substitutesSchema, input);
+  // Registration that just closed by the clock counts now, not at the next cron run.
+  await catchUpMatchStatuses();
+  const events: NotificationEvent[] = [];
+  const result = await db.$transaction(async (tx) => {
+    const match = await lockMatch(tx, matchId);
+    if (!isTeamMode(match.mode)) {
+      throw new AppError("VALIDATION", "Players register alone in this mode: no substitutes.");
+    }
+    const reg = await tx.registration.findUnique({
+      where: { matchId_userId: { matchId, userId: me.id } },
+      include: { members: true },
+    });
+    if (!reg || !ACTIVE.includes(reg.status)) {
+      // Not the captain of a team in this match (a roster player, or not registered).
+      throw new AppError("FORBIDDEN", "Only your team's captain can change its substitutes.");
+    }
+    if (!substitutesEditableByCaptain(match, now)) {
+      throw new AppError(
+        "CONFLICT",
+        "Registration has closed: only an admin can change substitutes now.",
+      );
+    }
+    const before = reg.members.filter((m) => m.isSub);
+    await tx.registrationMember.deleteMany({ where: { registrationId: reg.id, isSub: true } });
+    const mains = [
+      { gameId: null, userId: reg.userId },
+      ...reg.members.filter((m) => !m.isSub).map((m) => ({ gameId: m.gameId, userId: m.userId })),
+    ];
+    const subs = await validateSubstitutes(tx, match, mains, substitutes, now);
+    if (subs.length) {
+      await tx.registrationMember.createMany({
+        data: subs.map((p) => ({
+          registrationId: reg.id,
+          matchId,
+          userId: p.userId,
+          gameId: p.gameId,
+          ign: p.ign,
+          isSub: true,
+          status: "CONFIRMED" as const,
+          respondedAt: now,
+        })),
+      });
+    }
+    await writeAudit(tx, {
+      actorId: me.id,
+      action: "registration.substitutes",
+      entityType: "Registration",
+      entityId: reg.id,
+      before: { substitutes: before.map((m) => ({ ign: m.ign, gameId: m.gameId })) },
+      after: { substitutes: subs.map((p) => ({ ign: p.ign, gameId: p.gameId })) },
+    });
+    const added = subs.flatMap((p) =>
+      p.userId && !before.some((b) => b.userId === p.userId) ? [p.userId] : [],
+    );
+    if (added.length && reg.status === "CONFIRMED") {
+      events.push({ type: "REGISTRATION_CONFIRMED", userIds: added, matchId });
+    }
+    return { substitutes: subs.map((p) => ({ ign: p.ign, gameId: p.gameId })) };
+  });
+  await Promise.all(events.map(notify));
+  return result;
 }

@@ -8,6 +8,7 @@ import {
   leaveRoster,
   registerForMatch,
   respondToRoster,
+  setSubstitutes,
 } from "@/server/services/registration";
 import type { Actor } from "@/lib/roles";
 
@@ -44,6 +45,11 @@ const OPS: Record<
       await leaveRoster(actor, input as never);
     },
     message: () => "You left the roster.",
+  },
+  /** The captain's substitutes, until registration closes (DECISIONS M84). */
+  substitutes: {
+    run: (actor, input) => setSubstitutes(actor, input as never),
+    message: () => "Substitutes saved",
   },
 };
 

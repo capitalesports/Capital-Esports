@@ -17,10 +17,12 @@ import {
   maxSlotsFor,
   MODES_FOR_GAME,
   playersPerSlot,
+  type MatchMode,
 } from "@/lib/match-schema";
 import { rupeesToPaise } from "@/lib/money";
 import { assertAdmin, type Actor } from "@/lib/roles";
 import { addMinutes, istInputToUtc } from "@/lib/time";
+import { substituteSettingIssue } from "@/lib/substitutes";
 import {
   bracketPodium,
   bracketShape,
@@ -88,6 +90,11 @@ export const tournamentFormSchema = z
       (v) => (v === "" || v === null ? undefined : v),
       entryLimitNumber.optional(),
     ),
+    /** Substitutes a team may add: 0, 1 or 2 (DECISIONS M84); empty = the mode's default. */
+    substitutesAllowed: z.preprocess(
+      (v) => (v === "" || v === null ? undefined : v),
+      z.coerce.number().int().optional(),
+    ),
     /** When sign-ups open (IST). Empty = right away. */
     registrationOpensAt: z.preprocess(
       (v) => (v === "" || v === null ? undefined : v),
@@ -110,6 +117,12 @@ export const tournamentFormSchema = z
     const closes = v.registrationClosesAt ?? addMinutes(v.startsAt, -CLOSE_OFFSET_MIN);
     for (const issue of registrationWindowIssues(v.registrationOpensAt ?? null, closes, v.startsAt))
       ctx.addIssue({ code: "custom", ...issue });
+    const subsIssue =
+      v.substitutesAllowed === undefined
+        ? null
+        : substituteSettingIssue(v.mode, v.substitutesAllowed);
+    if (subsIssue)
+      ctx.addIssue({ code: "custom", path: ["substitutesAllowed"], message: subsIssue });
   });
 
 /**
@@ -166,6 +179,7 @@ export async function createTournament(actor: Actor | null, input: unknown) {
         startsAt: v.startsAt,
         prizePoolPaise: v.prizePool,
         rulesMarkdown: v.rulesMarkdown,
+        substitutesAllowed: v.substitutesAllowed ?? null,
         format,
         mode: v.mode,
         bracketSize: null,
@@ -296,7 +310,34 @@ const updateSchema = z.object({
   /** Structure: only while no lobby/bracket match exists; with sign-ups, only the start (M81). */
   startsAt: z.preprocess(blankToUndefined, istDateTime.optional()),
   mode: z.preprocess(blankToUndefined, z.enum(MATCH_MODES).optional()),
+  /** 0-2 (M84); absent = unchanged. */
+  substitutesAllowed: z.preprocess(blankToUndefined, z.coerce.number().int().optional()),
 });
+
+/** The new substitutes setting, checked against the mode and the teams already signed up. */
+async function substitutesChange(
+  tx: Tx,
+  t: { mode: MatchMode; substitutesAllowed: number | null; entryMatchId: string | null },
+  mode: MatchMode,
+  value: number | undefined,
+): Promise<number | undefined> {
+  if (value === undefined || value === t.substitutesAllowed) return undefined;
+  const issue = substituteSettingIssue(mode, value);
+  if (issue) throw new AppError("VALIDATION", issue, { substitutesAllowed: [issue] });
+  if (t.entryMatchId) {
+    const most = await tx.registrationMember.groupBy({
+      by: ["registrationId"],
+      where: { matchId: t.entryMatchId, isSub: true },
+      _count: { _all: true },
+    });
+    const max = Math.max(0, ...most.map((m) => m._count._all));
+    if (max > value) {
+      const message = `A team already has ${max} substitute${max === 1 ? "" : "s"}: remove them first.`;
+      throw new AppError("VALIDATION", message, { substitutesAllowed: [message] });
+    }
+  }
+  return value;
+}
 
 type TournamentRow = Awaited<ReturnType<typeof loadTournament>>;
 
@@ -373,6 +414,12 @@ export async function updateTournament(actor: Actor | null, input: unknown) {
     const before = await loadTournament(tx, v.tournamentId);
     const change = await structureChange(tx, before, v);
     const entryFeePaise = await entryFeeChange(tx, before, v.entryFee);
+    const subsSetting = await substitutesChange(
+      tx,
+      before,
+      change?.mode ?? before.mode,
+      v.substitutesAllowed,
+    );
     let promoted: string[] = [];
     if (v.entryLimit && before.entryMatchId) {
       const taken = await tx.registration.count({
@@ -394,6 +441,7 @@ export async function updateTournament(actor: Actor | null, input: unknown) {
         prizePoolPaise: v.prizePool,
         rulesMarkdown: v.rulesMarkdown,
         streamUrl: v.streamUrl,
+        ...(subsSetting === undefined ? {} : { substitutesAllowed: subsSetting }),
         ...(change
           ? {
               startsAt: change.startsAt,
@@ -613,6 +661,8 @@ async function copyEntry(tx: Tx, entry: EntryRegistration, matchId: string, posi
         userId: m.userId,
         gameId: m.gameId,
         ign: m.ign,
+        // Substitutes stay substitutes in every game (an admin can swap them in, M84).
+        isSub: m.isSub,
         status: "CONFIRMED" as const,
         respondedAt: new Date(),
       })),

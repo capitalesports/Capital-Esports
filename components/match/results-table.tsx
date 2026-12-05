@@ -1,4 +1,5 @@
 import { IntentLink as Link } from "@/components/common/intent-link";
+import { SubBadge } from "@/components/common/sub-badge";
 import {
   Table,
   TableBody,
@@ -57,6 +58,7 @@ export function ResultsTable({ rows, battleRoyale }: { rows: ResultRow[]; battle
                         ) : (
                           p.name
                         )}
+                        {"sub" in p && p.sub ? <SubBadge /> : null}
                       </span>
                     ))}
                   </p>

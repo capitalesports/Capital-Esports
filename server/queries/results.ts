@@ -15,7 +15,7 @@ export async function getPublicResults(matchId: string, mode: MatchMode) {
           team: { select: { name: true } },
           members: {
             where: { status: "CONFIRMED" },
-            select: { ign: true, user: { select: { id: true, displayName: true } } },
+            select: { ign: true, isSub: true, user: { select: { id: true, displayName: true } } },
           },
         },
       },
@@ -38,6 +38,8 @@ export async function getPublicResults(matchId: string, mode: MatchMode) {
       ? r.registration.members.map((m) => ({
           id: m.user?.id ?? null,
           name: m.ign ?? m.user?.displayName ?? "Player",
+          // Substitutes are on the roster but didn't play this match (DECISIONS M84).
+          sub: m.isSub,
         }))
       : [{ id: r.registration.user.id, name: r.registration.user.displayName ?? "Player" }],
     placement: r.placement,

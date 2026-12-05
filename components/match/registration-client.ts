@@ -33,6 +33,7 @@ export interface RegisterInput {
   memberIds?: string[];
   teamName?: string;
   players?: { gameId: string; ign?: string }[];
+  substitutes?: { gameId: string; ign?: string }[];
 }
 
 export const registerAction = (input: RegisterInput) =>
@@ -48,6 +49,12 @@ export const cancelRegistrationAction = (input: { matchId: string }) =>
   post<undefined>("cancel", input);
 
 export const leaveRosterAction = (input: { matchId: string }) => post<undefined>("leave", input);
+
+/** The captain's substitutes (DECISIONS M84): replaces them all; empty removes them. */
+export const setSubstitutesAction = (input: {
+  matchId: string;
+  substitutes: { gameId: string; ign?: string }[];
+}) => post<{ substitutes: { ign: string; gameId: string }[] }>("substitutes", input);
 
 /**
  * The page refresh a server action used to do by itself (revalidatePath): after a success, reload

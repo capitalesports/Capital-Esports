@@ -37,6 +37,8 @@ import { playerIdLabel } from "@/lib/player-label";
 import { isCloneable, isEditable } from "@/lib/match-state";
 import { formatEntryFee, formatINR } from "@/lib/money";
 import { formatIST } from "@/lib/time";
+import { SubBadge } from "@/components/common/sub-badge";
+import { AdminSubstitutes } from "@/components/admin/admin-substitutes";
 import { canSeePaymentDetails } from "@/lib/staff-permissions";
 
 export const metadata: Metadata = { title: "Match" };
@@ -58,6 +60,7 @@ function RosterPlayer({
     <span>
       {p.igl ? <span className="text-gold mr-1 font-semibold">IGL</span> : null}
       {playerIdLabel(game, p.gameId, p.ign)}
+      {p.sub ? <SubBadge /> : null}
       {/* The account name, when it isn't the in-game name already shown. */}
       {p.name !== p.ign ? <span className="text-muted-foreground"> · {p.name}</span> : null}
       {p.status !== "CONFIRMED" ? (
@@ -326,6 +329,31 @@ export default async function AdminMatchPage({ params }: PageProps<"/admin/match
                         </li>
                       ))}
                     </ul>
+                    {user.role === "ADMIN" &&
+                    regs.substitutes > 0 &&
+                    ACTIVE_REGISTRATION.includes(r.status) ? (
+                      <AdminSubstitutes
+                        registrationId={r.id}
+                        game={match.game}
+                        allowed={regs.substitutes}
+                        roster={r.roster.flatMap((p) =>
+                          p.memberId
+                            ? [
+                                {
+                                  memberId: p.memberId,
+                                  label: p.ign ?? p.name,
+                                  sub: p.sub,
+                                  gameId:
+                                    match.game === "VALORANT"
+                                      ? (p.ign ?? p.gameId ?? "")
+                                      : (p.gameId ?? ""),
+                                  ign: match.game === "VALORANT" ? "" : (p.ign ?? ""),
+                                },
+                              ]
+                            : [],
+                        )}
+                      />
+                    ) : null}
                   </TableCell>
                   <TableCell>{lower(r.status)}</TableCell>
                   <TableCell className="text-xs whitespace-nowrap">

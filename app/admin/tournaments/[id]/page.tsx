@@ -32,9 +32,9 @@ import {
   getTournamentMatches,
   lobbyStandingsFor,
 } from "@/server/services/tournament-queries";
-import { MODE_LABEL } from "@/lib/match-modes";
 import { formatEntryFee, formatINR, paiseToRupeesInput } from "@/lib/money";
 import { formatIST, utcToIstInput } from "@/lib/time";
+import { rosterRule, substitutesAllowed } from "@/lib/substitutes";
 
 export const metadata: Metadata = { title: "Tournament" };
 
@@ -86,7 +86,8 @@ export default async function AdminTournamentPage({
         title={t.title}
         description={
           <span className="inline-flex flex-wrap items-center gap-2">
-            <GameBadge game={t.game} /> {MODE_LABEL[t.mode]} ·{" "}
+            <GameBadge game={t.game} />{" "}
+            {rosterRule(t.game, t.mode, substitutesAllowed(t.mode, t.substitutesAllowed))} ·{" "}
             {t.format === "BRACKET" ? "Bracket" : "Lobby points"} · starts {formatIST(t.startsAt)} ·
             prize {formatINR(t.prizePoolPaise)} · entry {formatEntryFee(entry?.entryFeePaise ?? 0)}
           </span>
@@ -143,6 +144,7 @@ export default async function AdminTournamentPage({
               game: t.game,
               mode: t.mode,
               entryLimit: entry?.entryLimit ? String(entry.entryLimit) : "",
+              substitutesAllowed: String(substitutesAllowed(t.mode, t.substitutesAllowed)),
             }}
             structure={
               structureEditable

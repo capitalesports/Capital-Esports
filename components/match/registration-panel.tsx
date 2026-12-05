@@ -11,6 +11,7 @@ import {
   withRefresh,
 } from "./registration-client";
 import { useAction } from "@/components/common/use-action";
+import { SubBadge } from "@/components/common/sub-badge";
 import type { GameProfileValue } from "@/components/profile/game-profile-form";
 import { Button } from "@/components/ui/button";
 import type { Game } from "@/lib/games";
@@ -32,6 +33,9 @@ function joinedWhatsapp(): boolean {
   }
 }
 
+const SubstitutesEditor = dynamic(() =>
+  import("./substitutes-editor").then((m) => m.SubstitutesEditor),
+);
 const RegistrationDialog = dynamic(() =>
   import("./registration-dialog").then((m) => m.RegistrationDialog),
 );
@@ -56,7 +60,14 @@ export type RegistrationPanelState =
       waitlistRank: number | null;
       canCancel: boolean;
       teamName: string | null;
-      roster: { name: string; igl: boolean; status: string }[];
+      roster: { name: string; igl: boolean; status: string; sub?: boolean }[];
+      /** The captain's substitutes (DECISIONS M84); null when the tournament takes none. */
+      substitutes?: {
+        game: Game;
+        allowed: number;
+        current: { gameId: string; ign: string }[];
+        editable: boolean;
+      } | null;
       payment: {
         amountPaise: number;
         expiresAt: string;
@@ -76,6 +87,8 @@ export type RegistrationPanelState =
       kind: "TEAM";
       mode: MatchMode;
       size: number;
+      /** Substitutes the tournament allows (0 for scrims), DECISIONS M84. */
+      substitutes?: number;
       willWaitlist: boolean;
       playingAs: PlayingAs;
       teams: SavedTeam[];
@@ -148,10 +161,12 @@ function RegisterLauncher({
   profileHref,
   checkoutMode,
   whatsappUrl,
+  substitutes = 0,
 }: {
   matchId: string;
   mode: MatchMode;
   size: number;
+  substitutes?: number;
   playingAs: PlayingAs;
   defaultTeamName: string;
   savedTeams?: SavedTeam[];
@@ -184,7 +199,11 @@ function RegisterLauncher({
       </Button>
       {team ? (
         <p className="text-muted-foreground text-xs">
-          Team of {size}: you register as IGL. Use your saved team or enter your players&apos; IDs.
+          Team of {size}
+          {substitutes > 0
+            ? ` + up to ${substitutes} substitute${substitutes === 1 ? "" : "s"}`
+            : ""}
+          : you register as IGL. Use your saved team or enter your players&apos; IDs.
         </p>
       ) : null}
       {gate && whatsappUrl ? (
@@ -201,6 +220,7 @@ function RegisterLauncher({
           onOpenChange={setOpen}
           mode={mode}
           size={size}
+          substitutes={substitutes}
           playingAs={playingAs}
           defaultTeamName={defaultTeamName}
           savedTeams={savedTeams}
@@ -285,6 +305,7 @@ export function RegistrationPanel({
             matchId={matchId}
             mode={state.mode}
             size={state.size}
+            substitutes={state.substitutes ?? 0}
             playingAs={state.playingAs}
             defaultTeamName={state.teams[0]?.name ?? ""}
             savedTeams={state.teams}
@@ -370,12 +391,15 @@ export function RegistrationPanel({
                     {r.name}
                     {r.igl ? (
                       <span className="text-gold ml-1 text-xs font-semibold">IGL</span>
-                    ) : null}{" "}
-                    — {r.status.toLowerCase()}
+                    ) : null}
+                    {r.sub ? <SubBadge /> : null} — {r.status.toLowerCase()}
                   </li>
                 ))}
               </ul>
             </div>
+          ) : null}
+          {state.substitutes ? (
+            <SubstitutesEditor matchId={matchId} {...state.substitutes} />
           ) : null}
           {state.canCancel ? (
             <Button

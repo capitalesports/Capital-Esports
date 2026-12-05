@@ -156,6 +156,7 @@ export async function listRegisteredTeams(
           userId: true,
           gameId: true,
           ign: true,
+          isSub: true,
           status: true,
           user: {
             select: {
@@ -202,7 +203,8 @@ export async function listRegisteredTeams(
                 ? null
                 : m.user?.gameProfiles.find((p) => p.game === r.match.game);
               return {
-                igl: m.userId === r.userId,
+                igl: m.userId === r.userId && !m.isSub,
+                sub: m.isSub,
                 gameId: m.gameId ?? profile?.gameId ?? null,
                 ign: m.ign ?? profile?.ign ?? null,
                 account: m.user?.displayName ?? null,

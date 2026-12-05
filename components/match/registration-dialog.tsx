@@ -21,6 +21,7 @@ import { isTeamMode, MODE_LABEL, type MatchMode } from "@/lib/match-modes";
 import { formatINR } from "@/lib/money";
 import { playerIdLabel } from "@/lib/player-label";
 import { needsIgn } from "@/lib/profile";
+import { SubstituteFields, substitutesInput, type SubstituteDraft } from "./substitute-fields";
 import type { SavedTeam } from "./registration-panel";
 
 export interface RegisterInput {
@@ -28,6 +29,7 @@ export interface RegisterInput {
   teamId?: string;
   teamName?: string;
   players?: { gameId: string; ign?: string }[];
+  substitutes?: { gameId: string; ign?: string }[];
 }
 
 type Source = "saved" | "manual";
@@ -187,6 +189,7 @@ export function RegistrationDialog({
   onOpenChange,
   mode,
   size,
+  substitutes = 0,
   playingAs,
   defaultTeamName,
   savedTeams = [],
@@ -201,6 +204,8 @@ export function RegistrationDialog({
   mode: MatchMode;
   /** Players per team (1 for individual modes). */
   size: number;
+  /** Substitutes the tournament allows (DECISIONS M84); 0 hides the section. */
+  substitutes?: number;
   playingAs: { game: Game; value: GameProfileValue | null; complete: boolean };
   defaultTeamName: string;
   savedTeams?: SavedTeam[];
@@ -218,6 +223,7 @@ export function RegistrationDialog({
   const [players, setPlayers] = useState(() =>
     Array.from({ length: Math.max(0, size - 1) }, () => ({ gameId: "", ign: "" })),
   );
+  const [subs, setSubs] = useState<SubstituteDraft[]>([]);
   const setPlayer = (i: number, patch: Partial<{ gameId: string; ign: string }>) =>
     setPlayers((ps) => ps.map((p, j) => (j === i ? { ...p, ...patch } : p)));
   // Valorant keeps the Riot ID as typed in `ign`; the canonical lower-case form is `gameId`.
@@ -296,10 +302,12 @@ export function RegistrationDialog({
                           ? { gameId: p.gameId ?? "", ign: p.ign ?? "" }
                           : { gameId: p.gameId ?? "" },
                       ),
+                      ...(subs.length ? { substitutes: substitutesInput(game, subs) } : {}),
                     }
                   : {
                       teamName,
                       players: players.map((p) => (withIgn ? p : { gameId: p.gameId })),
+                      ...(subs.length ? { substitutes: substitutesInput(game, subs) } : {}),
                     },
             );
           }}
@@ -412,6 +420,16 @@ export function RegistrationDialog({
             </fieldset>
           ))}
           {useSaved ? null : <FieldError id="reg-players-error" messages={fieldErrors.players} />}
+
+          {team && substitutes > 0 ? (
+            <SubstituteFields
+              game={game}
+              allowed={substitutes}
+              value={subs}
+              onChange={setSubs}
+              errors={fieldErrors}
+            />
+          ) : null}
 
           <Button
             type="submit"

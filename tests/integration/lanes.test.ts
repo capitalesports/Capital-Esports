@@ -4,6 +4,8 @@ import { signSession } from "@/lib/session-token";
 import { passwordLogin, signupStart } from "@/server/lanes/auth";
 import { internalLane, internalToken, INTERNAL_TOKEN_HEADER } from "@/server/lanes/internal";
 import { registrationLane } from "@/server/lanes/registration";
+import { createTournament } from "@/server/services/tournaments";
+import { addDays, utcToIstInput } from "@/lib/time";
 import { createMatch, createPlayer, createUser, resetDb, testDb } from "../helpers/db";
 
 /**
@@ -96,6 +98,54 @@ describe("POST /api/registration (server/lanes/registration.ts)", () => {
     );
     expect(await invalid.json()).toMatchObject({ ok: false, code: "VALIDATION" });
     expect(await testDb().registration.count()).toBe(0);
+  });
+});
+
+describe("POST /api/registration op substitutes (DECISIONS M84; also the Android app's API)", () => {
+  it("the captain sets a sub before the deadline; anyone else gets FORBIDDEN; after it, CONFLICT", async () => {
+    const t = await createTournament(
+      { id: adminId, role: "ADMIN" },
+      {
+        game: "BGMI",
+        mode: "SQUAD",
+        title: "Lane Cup",
+        startsAt: `${utcToIstInput(addDays(new Date(), 3)).slice(0, 10)}T20:00`,
+        prizePool: "0",
+      },
+    );
+    const captain = await createPlayer("BGMI");
+    const players = [1, 2, 3].map((i) => ({ gameId: String(82000000 + i), ign: `Lane ${i}` }));
+    const reg = await registrationLane(
+      await post(
+        "/api/registration",
+        { op: "register", input: { matchId: t.entryMatchId, teamName: "Lane Team", players } },
+        { userId: captain.id },
+      ),
+    );
+    expect(await reg.json()).toMatchObject({ ok: true, data: { status: "CONFIRMED" } });
+    const sub = await createPlayer("BGMI");
+    const p = await testDb().gameProfile.findFirstOrThrow({ where: { userId: sub.id } });
+    const body = {
+      op: "substitutes",
+      input: { matchId: t.entryMatchId, substitutes: [{ gameId: p.gameId, ign: p.ign }] },
+    };
+    const ok = await registrationLane(
+      await post("/api/registration", body, { userId: captain.id }),
+    );
+    expect(await ok.json()).toMatchObject({ ok: true, message: "Substitutes saved" });
+    const other = await createPlayer("BGMI");
+    const denied = await registrationLane(
+      await post("/api/registration", body, { userId: other.id }),
+    );
+    expect(await denied.json()).toMatchObject({ ok: false, code: "FORBIDDEN" });
+    await testDb().match.update({
+      where: { id: t.entryMatchId! },
+      data: { status: "REGISTRATION_CLOSED" },
+    });
+    const late = await registrationLane(
+      await post("/api/registration", body, { userId: captain.id }),
+    );
+    expect(await late.json()).toMatchObject({ ok: false, code: "CONFLICT" });
   });
 });
 

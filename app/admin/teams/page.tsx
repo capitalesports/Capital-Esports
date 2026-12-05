@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { SubBadge } from "@/components/common/sub-badge";
 import { ArrowLeftIcon, ChevronRightIcon } from "lucide-react";
 import { AutoSubmitSelect } from "@/components/admin/auto-submit-select";
 import { IntentLink as Link } from "@/components/common/intent-link";
@@ -80,6 +81,7 @@ function RegisteredTeamsTable({ rows, showEvent }: { rows: RegisteredTeam[]; sho
                     <li key={`${p.gameId ?? "p"}-${i}`}>
                       {p.igl ? <span className="text-gold mr-1 font-semibold">IGL</span> : null}
                       {playerIdLabel(r.match.game, p.gameId, p.ign)}
+                      {"sub" in p && p.sub ? <SubBadge /> : null}
                       {p.hasAccount ? null : (
                         <span className="text-muted-foreground"> · no account</span>
                       )}
