@@ -32,12 +32,15 @@ let running: Promise<void> | null = null;
 /**
  * Apply time-driven match transitions (registration opens/closes, live, results pending) right when
  * a page or registration needs them, instead of waiting for the next 5-minute cron (DECISIONS M27).
- * Throttled per instance; concurrent callers share one run. Failures are logged, never thrown: the
+ * Throttled per instance; a concurrent caller skips (the run already in progress covers it). Failures are logged, never thrown: the
  * cron job remains the safety net. Off in unit/integration tests, which drive the job themselves.
  */
 export async function catchUpMatchStatuses(now = Date.now()): Promise<void> {
   if (process.env.VITEST || process.env.STATUS_CATCH_UP === "off") return;
-  if (running) return running;
+  // Another request's run is in progress: don't wait on it. On Workers a promise created by one
+  // request never settles in another once the first has ended (e.g. cut off for CPU), which hung
+  // the waiting request (DECISIONS M86).
+  if (running) return;
   if (now - lastRun < CATCH_UP_INTERVAL_MS) return;
   lastRun = now;
   running = (async () => {

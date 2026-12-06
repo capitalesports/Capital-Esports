@@ -9,6 +9,7 @@ import { pruneRateLimits } from "@/server/rate-limit";
 import { expireManualPayments } from "@/server/services/manual-payments";
 import { runSeasonRollover } from "@/server/services/seasons";
 import { declareWinner } from "@/server/services/bracket-winner";
+import { setRoomCredentials } from "@/server/services/matches";
 import type { Actor } from "@/lib/roles";
 import { offloadReply } from "./admin-offload";
 
@@ -43,17 +44,28 @@ export const CRON_ROUTE_JOBS: Record<string, readonly string[]> = {
   "/api/cron/season-end": ["season-rollover", "prune-rate-limits"],
 };
 
-const tokens = new Map<string, Promise<string>>();
+/** Admin operations run in their own invocation (server/lanes/admin-offload.ts, DECISIONS M86). */
+const ADMIN_OPS: Record<string, (actor: Actor, input: unknown) => Promise<unknown>> = {
+  "declare-winner": declareWinner,
+  "room-credentials": setRoomCredentials,
+};
 
-/** Hex SHA-256 of the secret with a fixed label (not the secret itself), cached per isolate. */
-export function internalToken(secret: string): Promise<string> {
-  let t = tokens.get(secret);
-  if (!t) {
-    t = crypto.subtle
-      .digest("SHA-256", new TextEncoder().encode(`capital-internal:${secret}`))
-      .then((d) => [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join(""));
-    tokens.set(secret, t);
-  }
+const tokens = new Map<string, string>();
+
+/**
+ * Hex SHA-256 of the secret with a fixed label (not the secret itself), cached per isolate. The
+ * finished string is cached, not the promise: on Workers a promise another request created may
+ * never settle in this one (DECISIONS M86).
+ */
+export async function internalToken(secret: string): Promise<string> {
+  const known = tokens.get(secret);
+  if (known) return known;
+  const d = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`capital-internal:${secret}`),
+  );
+  const t = [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  tokens.set(secret, t);
   return t;
 }
 
@@ -89,9 +101,10 @@ export async function internalLane(request: Request, secret: string): Promise<Re
     }
     return Response.json({ ok: true, match: await verifyPassword(body.password, body.stored) });
   }
-  if (name === "declare-winner") {
-    // A bracket winner (DECISIONS M86): the server action already checked the admin; the actor
-    // comes from it (only this Worker holds the token).
+  const adminOp = ADMIN_OPS[name];
+  if (adminOp) {
+    // Heavy admin operations (DECISIONS M86): the server action already checked the staff member;
+    // the actor comes from it (only this Worker holds the token).
     const body = (await request.json().catch(() => null)) as {
       actor?: { id?: unknown; role?: unknown };
       input?: unknown;
@@ -104,7 +117,7 @@ export async function internalLane(request: Request, secret: string): Promise<Re
       return Response.json({ ok: false }, { status: 400 });
     }
     const actor: Actor = { id: a.id, role: a.role };
-    return Response.json(await offloadReply(() => declareWinner(actor, body?.input)));
+    return Response.json(await offloadReply(() => adminOp(actor, body?.input)));
   }
   if (name === "catch-up") {
     await runCatchUpJobs(new Date());

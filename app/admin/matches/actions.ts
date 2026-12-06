@@ -1,5 +1,6 @@
 "use server";
 
+import { runOffloaded } from "@/server/lanes/admin-offload";
 import { revalidatePath } from "next/cache";
 import { runAction } from "@/server/action";
 import { requireAdmin, requireModerator } from "@/server/auth/guards";
@@ -78,7 +79,12 @@ export async function setRoomCredentialsAction(input: {
 }) {
   return runAction(async () => {
     const actor = await requireModerator("matches");
-    await setRoomCredentials(actor, input);
+    // Its own Worker invocation: the players' push notifications are CPU-heavy (DECISIONS M86).
+    await runOffloaded(
+      "room-credentials",
+      { actor: { id: actor.id, role: actor.role }, input },
+      () => setRoomCredentials(actor, input),
+    );
     refresh(input.matchId);
   }, "Room credentials saved");
 }

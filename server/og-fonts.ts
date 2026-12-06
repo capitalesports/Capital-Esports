@@ -24,19 +24,20 @@ async function load(file: (typeof OG_FONT_FILES)[number]): Promise<ArrayBuffer> 
   return toArrayBuffer(bytes);
 }
 
-let cache: Promise<OgFont[]> | null = null;
+let cache: OgFont[] | null = null;
 
-/** Loaded once per isolate/process; a failed read is retried on the next call. */
-export function ogFonts(): Promise<OgFont[]> {
-  cache ??= Promise.all(OG_FONT_FILES.map(load))
-    .then(([bold, extraBold, fallback]): OgFont[] => [
-      { name: "Barlow Condensed", weight: 700, style: "normal", data: bold! },
-      { name: "Barlow Condensed", weight: 800, style: "normal", data: extraBold! },
-      { name: "Geist", weight: 400, style: "normal", data: fallback! },
-    ])
-    .catch((e: unknown) => {
-      cache = null;
-      throw e;
-    });
+/**
+ * Loaded once per isolate/process. The finished fonts are cached, not the promise: on Workers a
+ * promise another request created never settles in this one if that request was cut off
+ * (DECISIONS M86), so concurrent first calls each load (cheap: R2/asset reads).
+ */
+export async function ogFonts(): Promise<OgFont[]> {
+  if (cache) return cache;
+  const [bold, extraBold, fallback] = await Promise.all(OG_FONT_FILES.map(load));
+  cache = [
+    { name: "Barlow Condensed", weight: 700, style: "normal", data: bold! },
+    { name: "Barlow Condensed", weight: 800, style: "normal", data: extraBold! },
+    { name: "Geist", weight: 400, style: "normal", data: fallback! },
+  ];
   return cache;
 }
