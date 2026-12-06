@@ -61,6 +61,7 @@ import { runWithCloudflareRequestContext } from "./.open-next/cloudflare/init.js
 import { env as globalEnv } from "cloudflare:workers";
 import { CATCH_UP_OFFLOAD, runCatchUpJobs } from "./server/jobs/status-catch-up";
 import { AppError } from "./server/errors";
+import { ADMIN_OFFLOAD } from "./server/lanes/admin-offload";
 import { AUTH_LANES } from "./server/lanes/auth";
 import {
   callInternal,
@@ -256,6 +257,17 @@ function serviceLane(
   const secret = sessionSecret(env);
   if (!env.SELF || secret.length < 32) return runCatchUpJobs(new Date());
   await callInternal(env.SELF, secret, "catch-up");
+};
+
+/**
+ * Heavy admin operations (server/lanes/admin-offload.ts, DECISIONS M86) run in their own
+ * invocation through SELF. Without the binding they run in-process.
+ */
+(globalThis as Record<string, unknown>)[ADMIN_OFFLOAD] = async (name: string, body: unknown) => {
+  const env = (globalEnv ?? {}) as Env;
+  const secret = sessionSecret(env);
+  if (!env.SELF || secret.length < 32) throw new Error("admin offload: no SELF binding");
+  return callInternal(env.SELF, secret, name, body);
 };
 
 /** The request the cached copy is rendered from: no cookies, so no session and no Set-Cookie. */

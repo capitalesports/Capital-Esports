@@ -1261,6 +1261,83 @@ describe("one-click winner for two-team bracket games (DECISIONS M65)", () => {
       [a1!.teamName, b2!.teamName].sort(),
     );
   });
+
+  it("runs through the internal lane on the Worker (M86): same result, errors come back as AppErrors", async () => {
+    await testDb().season.create({
+      data: {
+        game: "VALORANT",
+        name: "S1",
+        startsAt: addDays(new Date(), -10),
+        endsAt: addDays(new Date(), 60),
+        isActive: true,
+      },
+    });
+    const t = await createTournament(admin, {
+      game: "VALORANT",
+      mode: "TWO_V_TWO",
+      title: "Lane Cup",
+      startsAt: inDays(3),
+      prizePool: "0",
+    });
+    for (let i = 0; i < 2; i++) {
+      const a = await createPlayer("VALORANT");
+      const b = await createPlayer("VALORANT");
+      const g = await testDb().gameProfile.findFirstOrThrow({ where: { userId: b.id } });
+      await registerForMatch(
+        { id: a.id, role: "PLAYER" },
+        {
+          matchId: t.entryMatchId!,
+          teamName: `Lane ${i}`,
+          players: [{ gameId: g.gameId, ign: g.ign }],
+        },
+      );
+    }
+    const [m1] = await generateBracket(admin, {
+      tournamentId: t.id,
+      firstRoundStartsAt: inDays(3),
+    });
+    const [w] = await testDb().registration.findMany({
+      where: { matchId: m1!.id },
+      orderBy: { position: "asc" },
+    });
+    const { ADMIN_OFFLOAD, runOffloaded } = await import("@/server/lanes/admin-offload");
+    const { callInternal, internalLane } = await import("@/server/lanes/internal");
+    const SECRET = "x".repeat(40);
+    const self = { fetch: (r: Request) => internalLane(r, SECRET) };
+    const g = globalThis as Record<string, unknown>;
+    g[ADMIN_OFFLOAD] = (name: string, body: unknown) => callInternal(self, SECRET, name, body);
+    const viaLane = (actor: Actor, input: Record<string, unknown>) =>
+      runOffloaded("declare-winner", { actor, input }, () =>
+        Promise.reject(new Error("ran in-process")),
+      );
+    try {
+      await expect(
+        viaLane(mod, { matchId: m1!.id, winnerRegistrationId: w!.id }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        viaLane(admin, {
+          matchId: m1!.id,
+          winnerRegistrationId: w!.id,
+          winnerRounds: 1,
+          loserRounds: 3,
+        }),
+      ).rejects.toMatchObject({
+        code: "VALIDATION",
+        fieldErrors: { winnerRounds: expect.any(Array) },
+      });
+      await viaLane(admin, { matchId: m1!.id, winnerRegistrationId: w!.id });
+      expect(await testDb().match.findUniqueOrThrow({ where: { id: m1!.id } })).toMatchObject({
+        status: "COMPLETED",
+      });
+      expect(
+        (await testDb().result.findMany({ where: { matchId: m1!.id, won: true } })).map(
+          (r) => r.registrationId,
+        ),
+      ).toEqual([w!.id]);
+    } finally {
+      delete g[ADMIN_OFFLOAD];
+    }
+  });
 });
 
 describe("optional tournament entry limit (DECISIONS M69)", () => {

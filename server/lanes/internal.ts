@@ -8,6 +8,9 @@ import { runCatchUpJobs } from "@/server/jobs/status-catch-up";
 import { pruneRateLimits } from "@/server/rate-limit";
 import { expireManualPayments } from "@/server/services/manual-payments";
 import { runSeasonRollover } from "@/server/services/seasons";
+import { declareWinner } from "@/server/services/bracket-winner";
+import type { Actor } from "@/lib/roles";
+import { offloadReply } from "./admin-offload";
 
 /**
  * Work the Worker runs in a separate invocation through its own service binding (SELF), so each
@@ -85,6 +88,23 @@ export async function internalLane(request: Request, secret: string): Promise<Re
       return Response.json({ ok: false }, { status: 400 });
     }
     return Response.json({ ok: true, match: await verifyPassword(body.password, body.stored) });
+  }
+  if (name === "declare-winner") {
+    // A bracket winner (DECISIONS M86): the server action already checked the admin; the actor
+    // comes from it (only this Worker holds the token).
+    const body = (await request.json().catch(() => null)) as {
+      actor?: { id?: unknown; role?: unknown };
+      input?: unknown;
+    } | null;
+    const a = body?.actor;
+    if (
+      typeof a?.id !== "string" ||
+      (a.role !== "ADMIN" && a.role !== "MODERATOR" && a.role !== "PLAYER")
+    ) {
+      return Response.json({ ok: false }, { status: 400 });
+    }
+    const actor: Actor = { id: a.id, role: a.role };
+    return Response.json(await offloadReply(() => declareWinner(actor, body?.input)));
   }
   if (name === "catch-up") {
     await runCatchUpJobs(new Date());

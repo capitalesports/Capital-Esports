@@ -1,5 +1,6 @@
 "use server";
 
+import { runOffloaded } from "@/server/lanes/admin-offload";
 import { adminSetSubstitutes, adminSwapSubstitute } from "@/server/services/admin-substitutes";
 import { revalidatePath } from "next/cache";
 import { runAction } from "@/server/action";
@@ -76,7 +77,11 @@ export async function declareWinnerAction(input: {
   loserRounds?: string;
 }) {
   return runAction(async () => {
-    await declareWinner(await requireAdmin("tournaments"), input);
+    const actor = await requireAdmin("tournaments");
+    // Its own Worker invocation and CPU budget (DECISIONS M86).
+    await runOffloaded("declare-winner", { actor: { id: actor.id, role: actor.role }, input }, () =>
+      declareWinner(actor, input),
+    );
     refresh(input.tournamentId);
     revalidatePath("/dashboard");
   }, "Winner saved; they move to the next round");
