@@ -158,6 +158,12 @@ try {
 `,
     );
     writeFileSync(PROFILE_FILE, profile);
+    // Busy route modules are evaluated at isolate startup, not on first request (DECISIONS M87).
+    const preload = spawnSync("node", [path.join(root, "scripts", "patch-preload-pages.mjs")], {
+      cwd: root,
+      stdio: "inherit",
+    });
+    if (preload.status !== 0) status = preload.status ?? 1;
     if (profile === "production") {
       // Record this build too, so the next build can keep its files.
       const own = path.join(HISTORY_DIR, buildId);
