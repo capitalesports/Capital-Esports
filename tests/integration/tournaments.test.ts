@@ -585,7 +585,12 @@ describe("Valorant bracket with byes (DECISIONS M50)", () => {
       ["S5", "S6"],
       ["S7", "S8"],
     ]);
-    expect(round1[0]!.startsAt).toEqual(t.startsAt);
+    // One room, one game after another: 15 minutes apart (M85).
+    const at = (m: { startsAt: Date }) => (m.startsAt.getTime() - t.startsAt.getTime()) / 60_000;
+    expect(round1.map(at)).toEqual([0, 15, 30, 45]);
+    expect(round1.map((m) => m.registrationClosesAt!.getTime() - m.startsAt.getTime())).toEqual(
+      Array(4).fill(-30 * 60_000),
+    );
     const ready = await testDb().notification.findMany({ where: { type: "BRACKET_READY" } });
     expect(ready).toHaveLength(9 * 5); // every player, the team with the bye included
 
@@ -596,8 +601,11 @@ describe("Valorant bracket with byes (DECISIONS M50)", () => {
       ["S9", "S1"],
       ["S3", "S5"],
     ]);
+    // The next round follows the last game of the previous one, still 15 minutes apart.
+    expect(round2.map(at)).toEqual([60, 75]);
     for (const m of round2) await play(m.id);
     const round3 = await roundOf(t.id, 3);
+    expect(round3.map(at)).toEqual([90]);
     expect(await Promise.all(round3.map((m) => namesOf(m.id)))).toEqual([["S7", "S1"]]);
     await play(round3[0]!.id);
     const [final] = await roundOf(t.id, 4);

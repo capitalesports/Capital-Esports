@@ -39,8 +39,12 @@ import { executeRefunds, markRefund } from "./payments";
 import { bracketState, lobbyStandingsFor, unitOf } from "./tournament-queries";
 
 const CLOSE_OFFSET_MIN = 30;
-/** Gap before a next-round bracket match (after the later feeder match started). */
-const NEXT_ROUND_GAP_MIN = 90;
+/**
+ * Bracket games are played one after another in the same room, 15 minutes apart (DECISIONS M85):
+ * game i of round 1 starts at the tournament start + 15·i; game i of a later round starts
+ * 15·(i+1) minutes after the last game of the previous round.
+ */
+export const BRACKET_GAME_GAP_MIN = 15;
 
 const money = z.union([z.string(), z.number()]).transform((v, ctx) => {
   const p = rupeesToPaise(v === "" ? "0" : v);
@@ -812,14 +816,15 @@ async function createBracketRound(
   const totalRounds = bracketShape(entries.length).length;
   const created = [];
   for (const [index, pair] of pairRound(entrants).pairs.entries()) {
+    const gameStartsAt = addMinutes(startsAt, index * BRACKET_GAME_GAP_MIN);
     const m = await tx.match.create({
       data: {
         game: t.game,
         kind: "TOURNAMENT",
         mode: t.mode,
         title: bracketTitle(t, round, index, totalRounds),
-        startsAt,
-        registrationClosesAt: addMinutes(startsAt, -CLOSE_OFFSET_MIN),
+        startsAt: gameStartsAt,
+        registrationClosesAt: addMinutes(gameStartsAt, -CLOSE_OFFSET_MIN),
         maxSlots: 2,
         minSlots: 0,
         status: "REGISTRATION_CLOSED",
@@ -999,7 +1004,7 @@ export async function advanceBracket(tx: Tx, matchId: string, actorId: string | 
   for (const p of todo) {
     const before = existing.filter((m) => m.bracketRound === p.round - 1);
     const latest = Math.max(...before.map((m) => m.startsAt.getTime()));
-    const startsAt = addMinutes(new Date(latest), NEXT_ROUND_GAP_MIN);
+    const startsAt = addMinutes(new Date(latest), BRACKET_GAME_GAP_MIN * (p.index + 1));
     const m = await tx.match.create({
       data: {
         game: t.game,
